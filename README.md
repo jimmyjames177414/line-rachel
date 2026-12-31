@@ -1,0 +1,168 @@
+<h1 align="center">Line Rachel</h1>
+<p align="center"><b>The desktop assistant for Windows that says "done" only after she has looked.</b></p>
+<p align="center"><img src="docs/pictures/hero.gif" width="760" alt="Somebody holds F9 and says: Write a thank-you note to Anna and save it. In a dark panel at the bottom of the screen is Line Rachel, a woman with curly hair, drawn with one white line. Her line runs out of the drawing, goes around the text field, and the note appears in it. Then it circles the button Save. A green tick grows out of the line, and she says: I saved thank-you.docx at 9:14 AM. I checked the file."></p>
+<p align="center"><b>For everybody who would rather say it than click it, who wants to be shown where things are, or who wants an AI that asks first.</b></p>
+<p align="center"><sub>Windows 11. Written in Rust. The two programs are under 3 MB together, without the speech files.</sub></p>
+
+Hold **F9** and say what you want, or tap **F9** and type it. Her line runs across your screen to the button that comes next, *before* it is pressed. When the job is over, she tells you whether it was checked, and how.
+
+Line Rachel is drawn with one line, and that line is also her pointing finger and her answer. It makes waves while she listens, ties an amber knot when she needs you, and ends in a green tick when the result was checked. When it could not be checked, the line breaks, and she says so.
+
+The code is under the [MIT licence](LICENSE). The drawings are not: see [LICENSE-DRAWINGS.md](LICENSE-DRAWINGS.md).
+
+[Why you'll want it](#why-youll-want-it) · [Try it](#try-it) · [How it stays safe](#how-it-stays-safe) · [What she can't do yet](#what-she-cant-do-yet) · [Which AI](#which-ai) · [For whoever works on it](#for-whoever-works-on-it) · [All the details](docs/details.md)
+
+## Why you'll want it
+
+### "Done" comes with a receipt
+
+> "I saved thank-you.docx at 9:14 AM. I checked the file."
+
+An AI can say "done" about anything. Here it doesn't get to. Before the first step it has to name how the result will be checked, and it can't change that later. Then **plain code reads the check, not the AI**: the file, the switch, the text in the field. There are three honest answers: *done*, *not done*, or *I could not confirm it*.
+
+The receipt is said and shown, and it isn't kept anywhere.
+
+### Ask where, and she shows you
+
+<img src="docs/pictures/show-me.gif" width="640" alt="Somebody asks: Where do I change the size of the text? The line runs to Screen in a settings window, and Line Rachel says: First press Screen. The person presses it with their own mouse. The line goes on to the next page and circles Text size. The person presses that too, and she says: That was the last step.">
+
+"Where do I change this?" and her line runs to the button. **You** press it, then she shows the next one. So next time you know the way.
+
+In this mode she can't press anything herself, whatever the AI answers. That isn't a setting: this part of the program is never handed a mouse or a keyboard, and code that tried to use one would not compile. When the words on a button say that it pays, deletes or sends, she warns you first.
+
+### She asks before it matters
+
+<img src="docs/pictures/asks-first.gif" width="640" alt="Somebody says: Delete the old drafts. An amber ring appears around the button Delete drafts, the line ties an amber knot, and Line Rachel asks: Shall I press Delete drafts in Drafts? It says delete. The person holds F9 while a bar fills. Only then the button is pressed. She says: Done at 9:14 AM. I checked the screen: it shows No drafts left.">
+
+A price, a button without a name, words such as delete or send, a language she can't judge: she stops and asks, and a ring shows the button she means. **Yes: hold F9 until the bar is full. No: tap F9.**
+
+A voice can never say yes. Not yours, not one from a video. A key press that another program sends doesn't count either: it takes a finger on a key.
+
+### "Undo that"
+
+<img src="docs/pictures/undo.gif" width="640" alt="A letter ends with a sentence Line Rachel has just typed: I will bring a salad. Somebody says: Undo that. The line circles the letter, that sentence goes away, and the person's own words stay. Line Rachel says: I took back the text. I checked: it is as before.">
+
+She takes back the last task: text she typed, files she moved, the volume, the sound and dark mode. It works in a text field in a browser, too (tested in Edge). She starts with the newest step and stops at the first one she can't take back, such as a press on a button. **If you changed something since, she leaves it alone and says so.** If you stop her halfway, say it again and she goes on.
+
+### Esc means stop
+
+<img src="docs/pictures/esc.gif" width="640" alt="Line Rachel is typing an invitation. In the middle of a word the person presses Esc. The panel says Stopped and goes away. The text stays as it was at that moment, and nothing more is typed.">
+
+The stop is **a second small program of its own**, so it works even when the app hangs. If the app hangs while it is sending keys, it is closed within a fraction of a second, and no key stays held down. After Esc nothing more is sent; on a slow PC a few letters that were already on their way may still appear. `Ctrl+Alt+Shift+Esc` closes the app at any time.
+
+### She puts files where they belong
+
+<img src="docs/pictures/move-a-file.gif" width="640" alt="Somebody says: Move the recipe to my documents. Line Rachel asks: Shall I move recipe.pdf from Downloads to Documents? One yes counts for all such moves in this task. The person holds F9, the file changes its folder, and she says: I moved recipe.pdf to Documents at 9:14 AM. I checked both places.">
+
+One file at a time, only between your own folders, and never over a file that is there already. She asks before she does, and afterwards she looks in both places. [What she moves, and where](docs/details.md#files).
+
+### She knows your other windows
+
+<img src="docs/pictures/other-windows.gif" width="640" alt="A letter to Anna is open and ends with: My train gets in at. Behind it, mostly covered, is a window called My trip. Somebody says: Put in when my train arrives. It's in the other window. The panel says: Reading My trip. That window stays where it is. Then the line circles the letter, and 2:05 PM on Friday appears in it. Line Rachel says: Done at 9:14 AM. I checked Letter: it holds 2:05 PM on Friday.">
+
+"Put in when my train arrives. It's in the other window." She can look at every open window, also behind others and on another screen, read one where it is, or bring it to the front. She presses and types only in the window you can see. [How that works](docs/details.md#other-windows).
+
+### You can use her without looking
+
+She says every answer, and a yes-or-no question ends with how to answer it. She speaks with a voice of her own, made on your PC, without internet. It is nobody's voice: it was made up from a description. On a PC that is too slow for it, the voice Windows has speaks instead. Soft tones tell the rest: two notes up, she listens; two notes down, she has stopped. The app is tested beside the NVDA screen reader on every change, with her own voice off, so that NVDA can be heard. [All the tones](docs/details.md#without-looking).
+
+<sub>About the pictures: the app's window leaves itself out of every recording of the screen, so it can't be filmed. They are drawn by the app's own code instead, and its own thinking part does each task on a pretend PC. The windows and the AI's answers are made up, the AI answers sooner than a real one, and typing and pointing are slower, so that you can follow.</sub>
+
+## Try it
+
+You need Windows 11 and one AI to plan the steps.
+
+1. Download `line-rachel-setup.exe` from the [newest release](https://github.com/jimmyjames177414/line-rachel/releases/latest) and start it. Press **Install**. It needs no admin rights.
+2. It also fetches what she needs to hear and to speak: about 230 MB, and 375 MB on your disk. Without internet the rest is installed and you can type. Run the setup again to get speech later.
+3. The app is in the Start menu as **Line Rachel**. When it runs, an icon sits by the clock.
+
+Then hold **F9** and try one of these:
+
+| Say | What happens |
+| --- | --- |
+| "What time is it?" | She answers. This one needs no AI |
+| "Turn on dark mode", then "Undo that" | There and back, each with its receipt. No AI here either |
+| "Where do I change the size of the text?" | With a settings window in front: her line shows you the way |
+| "Which windows are open?" | She tells you, without touching any of them |
+| "Write a thank-you note to Anna" | With an empty letter in front: she writes, then checks. She is told to stop there: Save is only for when you ask for it |
+
+The setup isn't signed yet, so Windows may warn you: **More info**, then **Run anyway**. Where Smart App Control is on, Windows blocks it.
+
+[Update it, remove it, check what is missing](docs/details.md#update-remove-check).
+
+## How it stays safe
+
+```mermaid
+flowchart LR
+  you(("You")) -- "voice, stays on the PC" --> text["Speech to text"]
+  text -- "your words, and a list of<br/>buttons and texts" --> ai["The AI plans<br/>steps and a check"]
+  ai --> rules{"20 rules, before<br/>every step"}
+  rules -- "not sure" --> ask["Hold F9 for yes"]
+  rules -- "fine" --> hand["Her line points,<br/>then she presses"]
+  ask -- "yes" --> hand
+  hand --> look["Plain code<br/>reads the check"]
+  look --> say["Done, not done, or<br/>I could not confirm it"]
+```
+
+- **Your voice stays on your PC.** Speech becomes text here. The AI gets that text and a list of the buttons and texts in the window in front. When a task is about another window, it also gets the titles of your open windows and the text of the one it needs, and the panel says which one is being read. When a name fits several programs or files, it also gets the names of those programs or the endings of those files. **It never gets sound or pictures.**
+- **She doesn't look at banks and password managers**, she leaves them off the list of open windows, and she never types into password fields.
+- **Pages can't give her orders.** After she has read a page, a mail or a document, she asks before she acts anywhere else, unless you named that program or site yourself.
+- **Rules only add questions.** The rules are plain code and are read before every step the AI plans. A rule can add a question and never take one away.
+- **No stop, no work.** If the stop program is gone, the app does nothing at all.
+- **Tested where it counts.** More than 140 tests of the thinking part, and 18 on real windows, most of them with real keys, on GitHub's Windows machine. In one of them the AI lies about being done, and it is found out. In another, 2,000 made-up tasks run on a pretend PC that breaks at random, and "done" is only allowed when it is true.
+
+## What she can't do yet
+
+An app that doesn't claim what it hasn't checked needs a README like that, too.
+
+- She only knows buttons and fields that Windows can name. In a program that draws everything itself, she finds nothing.
+- She reads names and text, not pictures: what a photo shows, she can't tell you. A minimised window has to come to the front before she can read it, sometimes a browser that is covered all over too, and windows on another virtual desktop aren't on her list.
+- "Undo that" knows only the last task, and only until the app closes. She can't take back presses, shortcuts, opened programs or a message that was sent. An old text that was written over comes back only in plain fields: in a page with formatting she can take out what she added at the end, and nothing else.
+- No blind person has tried it yet. It was tested beside one screen reader, NVDA, on a test machine.
+- It has not been tried with two screens or with a scaled screen.
+- She doesn't listen for her name. She understands English and Chinese and speaks English. Other alphabets are read by the voice Windows has.
+- The app doesn't update by itself, and the setup isn't signed.
+
+## Which AI
+
+At first she uses the [Codex](https://github.com/openai/codex) program you are signed in to. To change that, choose **Settings** from the icon by the clock:
+
+| `kind` | What it uses | What you need |
+| --- | --- | --- |
+| `codex` | Codex, with your ChatGPT plan. It is locked down first; if Codex can't show that it only answers, it isn't used | Codex installed and signed in |
+| `anthropic` | Claude | A key: `line-rachel key anthropic` |
+| `openai` | OpenAI, or any service that speaks its language | The model's `name`, maybe a `url`, and a key: `line-rachel key openai` |
+| `openai` with `"url": "http://127.0.0.1:11434/v1"` | A model on your own PC, such as Ollama | The model's `name`; no key |
+
+Keys are kept in Windows' Credential Manager, not in the settings file.
+
+**Without any AI** she knows: open a program or a well-known site, volume, mute, dark and light mode, the time, and "undo that".
+
+More about [files](docs/details.md#files), [Show me](docs/details.md#show-me), [using her without looking](docs/details.md#without-looking) and [what is written down](docs/details.md#what-is-written-down).
+
+## For whoever works on it
+
+| Where | What |
+| --- | --- |
+| `crates/core` | The thinking part. It can't reach the PC by itself, so its tests run on a pretend one |
+| `crates/core/src/deeds.rs` | What the last task really did, for "undo that". In memory only |
+| `crates/core/src/gate.rs` | The rules, R01 to R20. A number never gets a new meaning. A rule can add a question and never take one away |
+| `crates/core/src/proof.rs` | The checks and the three answers |
+| `src/files.rs` | Moving a file |
+| `src/win` | Everything that calls Windows |
+| `src/bin/line-rachel-stop.rs` | The stop program |
+| `scripts/setup.iss` | The setup file. `scripts/try-setup.ps1` tries it on GitHub's machine |
+| `scripts/pictures` | Makes the pictures on this page again, without opening a window: `scripts/pictures/make.sh` |
+| `crates/core/src/aloud.rs`, `src/win/voice.rs` | What she says, written for the ear, and her voice |
+| `look` | Rachel's drawing as numbers, and ten seconds of her voice |
+
+The first line of every source file of the app says what it may touch, such as `files` or `internet`. A test fails when a file reaches further than that.
+
+```
+cargo test -p line-core                      the thinking part, on any system
+cargo test --features practice               the rest, on Windows
+```
+
+The tests on a real window press real keys, so they only run when `LINE_RACHEL_REAL=1` is set. GitHub runs them on every change, and tries the app beside NVDA and the setup file from start to end.
+
+What others made and this app uses: [docs/credits.md](docs/credits.md).

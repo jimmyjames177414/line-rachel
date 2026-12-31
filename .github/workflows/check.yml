@@ -1,0 +1,73 @@
+name: Check
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: check-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  core:
+    name: The thinking part
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install stable --profile minimal -c clippy -c rustfmt && rustup default stable
+      - run: cargo fmt --all -- --check
+      - run: cargo clippy -p line-core --all-targets -- -D warnings
+      - run: cargo test -p line-core
+  windows:
+    name: On real Windows
+    runs-on: windows-2025
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install stable --profile minimal -c clippy; rustup default stable
+      - run: cargo clippy --all-targets --features practice -- -D warnings
+      - name: Tests on a real window
+        env:
+          LINE_RACHEL_REAL: '1'
+        run: cargo test --features practice -- --test-threads=1 --nocapture
+      - name: Beside a screen reader
+        env:
+          LINE_RACHEL_REAL: '1'
+        run: |
+          $f = "$env:RUNNER_TEMP/nvda-setup.exe"
+          Invoke-WebRequest -Uri https://github.com/nvaccess/nvda/releases/download/release-2026.3.3/nvda_2026.3.3.exe -OutFile $f
+          if ((Get-FileHash $f -Algorithm SHA256).Hash -ne '30825468ff67afa161c7be0ba28560faa5a93a16a99f7e374a0f966612aeeb8e') { throw 'NVDA is not the file it should be' }
+          Start-Process $f -ArgumentList '--minimal', '--create-portable-silent', "--portable-path=$env:RUNNER_TEMP/nvda" -Wait
+          $env:LINE_RACHEL_NVDA = "$env:RUNNER_TEMP/nvda/nvda.exe"
+          cargo test --features practice --test real_window screen_reader -- --nocapture
+  app:
+    name: The app itself
+    runs-on: windows-2025
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install stable --profile minimal; rustup default stable
+      - name: Build
+        run: cargo build --release
+      - name: Make the setup file
+        run: |
+          $v = (Select-String -Path Cargo.toml -Pattern '^version = "(.+)"')[0].Matches[0].Groups[1].Value
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DVersion=$v" scripts/setup.iss
+          if ($LASTEXITCODE -ne 0) { throw 'There is no setup file' }
+      - name: Install it, use it, install over it, take it away
+        # Windows' own PowerShell, as on a PC where nobody installed a newer one.
+        shell: powershell
+        run: ./scripts/try-setup.ps1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: line-rachel-setup
+          path: out/line-rachel-setup.exe
+          retention-days: 90

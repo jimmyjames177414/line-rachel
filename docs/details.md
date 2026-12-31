@@ -1,0 +1,57 @@
+# The details
+
+Back to the [README](../README.md).
+
+## Update, remove, check
+
+To update, run a newer setup. It asks the running app to quit first.
+
+To remove it, use **Settings > Apps** in Windows. Your settings in `%APPDATA%\Line Rachel` and your keys stay. `line-rachel key anthropic` with an empty line removes a key.
+
+`line-rachel check` in a terminal says what is ready and what is missing.
+
+## Files
+
+She can move one file at a time into another folder, under the same name. Only between your own Desktop, Documents, Downloads, Pictures, Music and Videos, only on the same disk, and never over a file that is there.
+
+She asks before she does. One yes counts for every move in that task, until she asks you something else. Moving a file into OneDrive or out of it has a question of its own, because people you share it with may notice.
+
+## Typing
+
+After typing, the AI is told to stop there. Save, Send and the like are only for when you ask for exactly that.
+
+## Other windows
+
+At first the AI gets only the window in front. When the task needs more, it can ask for two things:
+
+- **The list of open windows:** for each one the program, the title, whether it is in front, in view, behind others or minimised, and on which screen it is.
+- **The text of one of them,** up to 12,000 letters. The window stays where it is, and the panel says "Reading" and its title.
+
+Banks, payment pages and password managers are left out, and the AI is only told that something was. In a browser she looks at the address of the page for that, and a tab with the name of a bank isn't on the list of buttons. A browser that is covered all over sometimes doesn't tell its address or its text. Then a title with the name of a bank is enough to leave it out, and to read any other page she brings it to the front first.
+
+What was only read can't be pressed. For that the window comes to the front first, and from there on every rule holds as always. A page, a mail or a document in another window counts as read, so she asks before she acts on it somewhere else. And when a page was read before, everything she takes from another window is asked about, too: the page may have sent her there.
+
+`line-rachel windows` in a terminal prints the list, the way the AI gets it. `line-rachel look` does the same for the window in front.
+
+## Show me
+
+Sentences that begin with "show me how", "show me where", "where is", "where do I", "how do I" or "point to" only point.
+
+After each press the AI gets the new list of buttons, at most 20 times. It ends at the last button, with Esc, or when nothing happens for 90 seconds.
+
+## Without looking
+
+| You hear | It means |
+| --- | --- |
+| Two notes up | She listens |
+| A low note every few seconds | She is still working |
+| One high note | Your yes was taken |
+| Two notes down | Stopped |
+
+A yes-or-no question ends with "Hold F9 for yes. Tap it for no." A screen reader can run beside it, and it says what the box you type into is for.
+
+`"speak": false` in the settings turns the voice and the tones off.
+
+## What is written down
+
+`%APPDATA%\Line Rachel\diary.log` holds one line per event: the time, the kind of step, the number of the rule, the place on the screen she pointed at. It never holds what you said, typed or saw.

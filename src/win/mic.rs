@@ -1,0 +1,264 @@
+//! touches: windows, microphone, files, programs
+//! Hears him while the key is down, and turns it into words on this PC. No sound leaves it.
+//! The speech engine is sherpa-onnx 2.0.4, loaded from the "voice" folder only when it is there.
+use super::{wide, Owned};
+use serde::Deserialize;
+use std::ffi::{c_char, c_void, CStr, CString};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
+use windows::core::{s, PCSTR};
+use windows::Win32::Foundation::{HMODULE, WAIT_OBJECT_0};
+use windows::Win32::Media::Audio::*;
+use windows::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryExW, LOAD_WITH_ALTERED_SEARCH_PATH};
+use windows::Win32::System::Threading::{CreateEventW, WaitForSingleObject};
+
+pub const RATE: u32 = 16_000;
+const PIECE: usize = RATE as usize / 20;
+
+/// How loud he is right now, for the line: 0 to 1000.
+pub static LOUD: AtomicU32 = AtomicU32::new(0);
+
+// ---- the microphone
+
+/// Records until `go_on` says no. Every piece of 50 ms goes to `each` at once.
+pub fn record(mut go_on: impl FnMut() -> bool, mut each: impl FnMut(&[f32])) -> Result<(), String> {
+    unsafe {
+        let ev = Owned(CreateEventW(None, false, false, None).map_err(|e| e.message().to_string())?);
+        let f = WAVEFORMATEX { wFormatTag: WAVE_FORMAT_PCM as u16, nChannels: 1, nSamplesPerSec: RATE, nAvgBytesPerSec: RATE * 2, nBlockAlign: 2, wBitsPerSample: 16, cbSize: 0 };
+        let mut h = HWAVEIN::default();
+        let r = waveInOpen(Some(&mut h), WAVE_MAPPER, &f, Some(ev.0 .0 as usize), None, CALLBACK_EVENT);
+        if r != 0 {
+            return Err("the microphone did not open. Windows Settings, Privacy, Microphone may have it switched off".into());
+        }
+        let mut data = vec![[0i16; PIECE]; 8];
+        let mut heads: Vec<WAVEHDR> = data.iter_mut().map(|d| WAVEHDR { lpData: windows::core::PSTR(d.as_mut_ptr() as *mut u8), dwBufferLength: (PIECE * 2) as u32, ..Default::default() }).collect();
+        let size = std::mem::size_of::<WAVEHDR>() as u32;
+        for b in heads.iter_mut() {
+            waveInPrepareHeader(h, b, size);
+            waveInAddBuffer(h, b, size);
+        }
+        waveInStart(h);
+        let mut next = 0;
+        let mut quiet = 0;
+        while go_on() {
+            if WaitForSingleObject(ev.0, 100) != WAIT_OBJECT_0 {
+                quiet += 1;
+                if quiet > 20 {
+                    break; // the microphone went away
+                }
+                continue;
+            }
+            quiet = 0;
+            while heads[next].dwFlags & WHDR_DONE != 0 {
+                let got = (heads[next].dwBytesRecorded as usize / 2).min(PIECE);
+                let f: Vec<f32> = data[next][..got].iter().map(|x| *x as f32 / 32768.0).collect();
+                let power = (f.iter().map(|x| x * x).sum::<f32>() / f.len().max(1) as f32).sqrt();
+                LOUD.store(((power * 7.0).min(1.0) * 1000.0) as u32, Relaxed);
+                each(&f);
+                heads[next].dwFlags &= !WHDR_DONE;
+                waveInAddBuffer(h, &mut heads[next], size);
+                next = (next + 1) % heads.len();
+            }
+        }
+        waveInReset(h);
+        for b in heads.iter_mut() {
+            waveInUnprepareHeader(h, b, size);
+        }
+        waveInClose(h);
+        LOUD.store(0, Relaxed);
+        Ok(())
+    }
+}
+
+// ---- from sound to words. The layout below is that of version 2.0.4 and no other, so the version is checked first.
+
+pub(super) type P = *const c_char;
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct Config {
+    sample_rate: i32,
+    feature_dim: i32,
+    encoder: P,
+    decoder: P,
+    joiner: P,
+    paraformer: [P; 2],
+    zipformer2_ctc: P,
+    tokens: P,
+    num_threads: i32,
+    provider: P,
+    debug: i32,
+    model_type: P,
+    modeling_unit: P,
+    bpe_vocab: P,
+    tokens_buf: *const u8,
+    tokens_buf_size: i32,
+    nemo_ctc: P,
+    t_one_ctc: P,
+    kaldi: P,
+    decoding_method: P,
+    max_active_paths: i32,
+    enable_endpoint: i32,
+    rule1: f32,
+    rule2: f32,
+    rule3: f32,
+    hotwords_file: P,
+    hotwords_score: f32,
+    fst_graph: P,
+    fst_max_active: i32,
+    rule_fsts: P,
+    rule_fars: P,
+    blank_penalty: f32,
+    hotwords_buf: *const u8,
+    hotwords_buf_size: i32,
+    hr: [P; 3],
+}
+const VERSION: &str = "2.0.4";
+pub(super) type Any = *const c_void;
+
+struct Calls {
+    make: unsafe extern "C" fn(*const Config) -> Any,
+    drop: unsafe extern "C" fn(Any),
+    stream: unsafe extern "C" fn(Any) -> Any,
+    stream_drop: unsafe extern "C" fn(Any),
+    sound: unsafe extern "C" fn(Any, i32, *const f32, i32),
+    ready: unsafe extern "C" fn(Any, Any) -> i32,
+    decode: unsafe extern "C" fn(Any, Any),
+    result: unsafe extern "C" fn(Any, Any) -> P,
+    result_drop: unsafe extern "C" fn(P),
+    finished: unsafe extern "C" fn(Any),
+}
+
+pub struct Ear {
+    c: Calls,
+    it: Any,
+}
+unsafe impl Send for Ear {}
+unsafe impl Sync for Ear {}
+
+pub(super) unsafe fn call<F: Copy>(m: HMODULE, name: PCSTR) -> Result<F, String> {
+    let f = GetProcAddress(m, name).ok_or("the speech engine is missing a part")?;
+    Ok(std::mem::transmute_copy(&f))
+}
+
+/// The first folder below `root` (or itself) with this file in it.
+pub(super) fn folder_with(root: &Path, file: &str, deep: u8) -> Option<PathBuf> {
+    if root.join(file).is_file() {
+        return Some(root.to_path_buf());
+    }
+    if deep == 0 {
+        return None;
+    }
+    std::fs::read_dir(root).ok()?.flatten().filter(|e| e.path().is_dir()).find_map(|e| folder_with(&e.path(), file, deep - 1))
+}
+
+/// Loads the engine for hearing and for speaking. A second time it is the same one.
+pub(super) fn engine(voice: &Path) -> Result<HMODULE, String> {
+    let engine = folder_with(voice, "sherpa-onnx-c-api.dll", 4).ok_or("the voice pack isn't installed")?;
+    unsafe {
+        // Windows has an older onnxruntime.dll of its own. Loading by full path takes the one beside the engine.
+        LoadLibraryExW(wide(&engine.join("onnxruntime.dll").to_string_lossy()).ptr(), None, LOAD_WITH_ALTERED_SEARCH_PATH).map_err(|e| format!("onnxruntime.dll did not load: {}", e.message()))?;
+        let m = LoadLibraryExW(wide(&engine.join("sherpa-onnx-c-api.dll").to_string_lossy()).ptr(), None, LOAD_WITH_ALTERED_SEARCH_PATH)
+            .map_err(|e| format!("the speech engine did not load: {}", e.message()))?;
+        let version: unsafe extern "C" fn() -> P = call(m, s!("SherpaOnnxGetVersionStr"))?;
+        let v = CStr::from_ptr(version()).to_string_lossy().to_string();
+        if v != VERSION {
+            return Err(format!("the speech engine is version {v}, and this app needs {VERSION}"));
+        }
+        Ok(m)
+    }
+}
+
+impl Ear {
+    pub fn new(voice: &Path) -> Result<Self, String> {
+        let m = engine(voice)?;
+        let model = folder_with(voice, "encoder.int8.onnx", 4).ok_or("the voice model isn't installed")?;
+        unsafe {
+            let c = Calls {
+                make: call(m, s!("SherpaOnnxCreateOnlineRecognizer"))?,
+                drop: call(m, s!("SherpaOnnxDestroyOnlineRecognizer"))?,
+                stream: call(m, s!("SherpaOnnxCreateOnlineStream"))?,
+                stream_drop: call(m, s!("SherpaOnnxDestroyOnlineStream"))?,
+                sound: call(m, s!("SherpaOnnxOnlineStreamAcceptWaveform"))?,
+                ready: call(m, s!("SherpaOnnxIsOnlineStreamReady"))?,
+                decode: call(m, s!("SherpaOnnxDecodeOnlineStream"))?,
+                result: call(m, s!("SherpaOnnxGetOnlineStreamResultAsJson"))?,
+                result_drop: call(m, s!("SherpaOnnxDestroyOnlineStreamResultJson"))?,
+                finished: call(m, s!("SherpaOnnxOnlineStreamInputFinished"))?,
+            };
+            let path = |f: &str| CString::new(model.join(f).to_string_lossy().as_bytes()).map_err(|e| e.to_string());
+            let (enc, dec, joi, tok) = (path("encoder.int8.onnx")?, path("decoder.onnx")?, path("joiner.int8.onnx")?, path("tokens.txt")?);
+            let (cpu, greedy) = (c"cpu", c"greedy_search");
+            let mut f: Config = std::mem::zeroed();
+            f.sample_rate = RATE as i32;
+            f.feature_dim = 80;
+            f.encoder = enc.as_ptr();
+            f.decoder = dec.as_ptr();
+            f.joiner = joi.as_ptr();
+            f.tokens = tok.as_ptr();
+            f.num_threads = 2;
+            f.provider = cpu.as_ptr();
+            f.decoding_method = greedy.as_ptr();
+            let it = (c.make)(&f);
+            if it.is_null() {
+                return Err("the voice model did not load".into());
+            }
+            Ok(Ear { c, it })
+        }
+    }
+    pub fn listen(&self) -> Hearing<'_> {
+        Hearing { ear: self, s: unsafe { (self.c.stream)(self.it) } }
+    }
+}
+impl Drop for Ear {
+    fn drop(&mut self) {
+        unsafe { (self.c.drop)(self.it) }
+    }
+}
+
+pub struct Hearing<'a> {
+    ear: &'a Ear,
+    s: Any,
+}
+#[derive(Deserialize)]
+struct Heard {
+    text: String,
+}
+impl Hearing<'_> {
+    pub fn sound(&mut self, f: &[f32]) {
+        self.sound_at(RATE, f);
+    }
+    pub fn sound_at(&mut self, rate: u32, f: &[f32]) {
+        unsafe {
+            (self.ear.c.sound)(self.s, rate as i32, f.as_ptr(), f.len() as i32);
+            while (self.ear.c.ready)(self.ear.it, self.s) != 0 {
+                (self.ear.c.decode)(self.ear.it, self.s);
+            }
+        }
+    }
+    pub fn words(&self) -> String {
+        unsafe {
+            let p = (self.ear.c.result)(self.ear.it, self.s);
+            if p.is_null() {
+                return String::new();
+            }
+            let t = serde_json::from_slice::<Heard>(CStr::from_ptr(p).to_bytes()).map(|h| h.text).unwrap_or_default();
+            (self.ear.c.result_drop)(p);
+            t.trim().to_string()
+        }
+    }
+    /// A little silence brings out the last word.
+    pub fn finish(self) -> String {
+        self.finish_at(RATE)
+    }
+    pub fn finish_at(mut self, rate: u32) -> String {
+        self.sound_at(rate, &vec![0.0; rate as usize * 2 / 3]);
+        unsafe { (self.ear.c.finished)(self.s) };
+        self.sound_at(rate, &[]);
+        self.words()
+    }
+}
+impl Drop for Hearing<'_> {
+    fn drop(&mut self) {
+        unsafe { (self.ear.c.stream_drop)(self.s) }
+    }
+}
