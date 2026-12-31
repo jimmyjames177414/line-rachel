@@ -1,0 +1,84 @@
+//! touches: files
+//! One small file: %APPDATA%\Line Rachel\settings.json. Keys for AI services are not in it.
+use serde::{Deserialize, Serialize};
+use std::path::PathBuf;
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct Settings {
+    /// Hold it to talk, tap it to type. F1 to F24, "Pause", "Scroll Lock", "Right Ctrl" or "Right Alt".
+    pub talk_key: String,
+    pub model: Model,
+    /// Says its answers aloud.
+    pub speak: bool,
+    /// Rachel sits in the line. Off: only the line.
+    pub rachel: bool,
+    /// Where the voice pack is. Empty: the folder "voice" beside the app.
+    pub voice: String,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct Model {
+    /// "codex": the Codex program he is signed in to. "anthropic": Claude with a key. "openai": every service that speaks
+    /// OpenAI's language, with a key, and models on this PC such as Ollama or LM Studio.
+    pub kind: String,
+    /// The model's name there. Empty with "codex": the one set in Codex.
+    pub name: String,
+    /// The address. Empty: the usual one of that kind.
+    pub url: String,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Settings { talk_key: "F9".into(), model: Model::default(), speak: true, rachel: true, voice: String::new() }
+    }
+}
+impl Default for Model {
+    fn default() -> Self {
+        Model { kind: "codex".into(), name: String::new(), url: String::new() }
+    }
+}
+
+pub fn folder() -> PathBuf {
+    let root = std::env::var_os("LINE_RACHEL_HOME").map(PathBuf::from).or_else(|| std::env::var_os("APPDATA").map(|a| PathBuf::from(a).join("Line Rachel")));
+    root.unwrap_or_else(|| PathBuf::from("."))
+}
+pub fn file() -> PathBuf {
+    folder().join("settings.json")
+}
+
+impl Settings {
+    /// A file that can't be read is an error, not a reason to start with other settings.
+    pub fn load() -> Result<Self, String> {
+        let f = file();
+        match std::fs::read_to_string(&f) {
+            Ok(t) => serde_json::from_str(t.trim_start_matches('\u{feff}')).map_err(|e| format!("{} has a mistake in it: {e}", f.display())),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                let s = Settings::default();
+                std::fs::create_dir_all(folder())
+                    .and_then(|_| std::fs::write(&f, serde_json::to_string_pretty(&s).unwrap_or_default()))
+                    .map_err(|e| format!("{} can't be written: {e}", f.display()))?;
+                Ok(s)
+            }
+            Err(e) => Err(format!("{} can't be read: {e}", f.display())),
+        }
+    }
+    pub fn voice_folder(&self) -> PathBuf {
+        if self.voice.is_empty() {
+            std::env::current_exe().ok().and_then(|e| e.parent().map(|p| p.join("voice"))).unwrap_or_else(|| "voice".into())
+        } else {
+            PathBuf::from(&self.voice)
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn a_short_file_is_enough() {
+        let s: Settings = serde_json::from_str(r#"{"model":{"kind":"openai","url":"http://127.0.0.1:11434/v1","name":"qwen"}}"#).unwrap();
+        assert_eq!((s.talk_key.as_str(), s.model.kind.as_str(), s.speak), ("F9", "openai", true));
+    }
+}

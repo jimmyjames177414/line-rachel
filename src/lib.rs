@@ -1,0 +1,17 @@
+//! touches: nothing
+//! The part of Line Rachel that reaches the real PC. What each file may touch is written on its first line, and
+//! `crates/core/tests/touches.rs` fails when a file goes further.
+#[cfg(windows)]
+pub mod app;
+#[cfg(windows)]
+pub mod diary;
+#[cfg(windows)]
+pub mod files;
+#[cfg(windows)]
+pub mod models;
+#[cfg(windows)]
+pub mod pc;
+#[cfg(windows)]
+pub mod settings;
+#[cfg(windows)]
+pub mod win;

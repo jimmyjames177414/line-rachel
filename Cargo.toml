@@ -1,0 +1,42 @@
+[workspace]
+members = ["crates/core"]
+resolver = "2"
+
+[workspace.dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[package]
+name = "line-rachel"
+version = "0.3.0"
+edition = "2021"
+publish = false
+default-run = "line-rachel"
+
+[features]
+# A window with buttons and fields to test on. Never part of what is given out.
+practice = []
+
+[[bin]]
+name = "practice"
+path = "src/bin/practice.rs"
+required-features = ["practice"]
+
+[dependencies]
+line-core = { path = "crates/core" }
+serde.workspace = true
+serde_json.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+tiny-skia = { version = "0.11", default-features = false, features = ["std", "simd"] }
+windows = { version = "=0.62.2", features = [
+  "Win32_Foundation", "Win32_Globalization", "Win32_Graphics_Dwm", "Win32_Graphics_Gdi", "Win32_Media", "Win32_Media_Audio", "Win32_Media_Audio_Endpoints", "Win32_Media_Speech",
+  "Win32_Networking_WinHttp", "Win32_Security", "Win32_Security_Credentials", "Win32_Storage_FileSystem", "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_System_Console", "Win32_System_DataExchange",
+  "Win32_System_LibraryLoader", "Win32_System_Memory", "Win32_System_Ole", "Win32_System_Performance", "Win32_System_Registry", "Win32_System_SystemInformation", "Win32_System_Threading",
+  "Win32_System_Variant", "Win32_UI_Accessibility", "Win32_UI_HiDpi", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging",
+] }
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true

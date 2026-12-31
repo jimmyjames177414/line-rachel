@@ -1,0 +1,14 @@
+# Makes the moving pictures in docs/pictures. Not part of the app: see src/main.rs.
+[package]
+name = "pictures"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+# A workspace of its own, so that the app never builds it.
+[workspace]
+
+[dependencies]
+line-core = { path = "../../crates/core" }
+tiny-skia = { version = "0.11", features = ["png-format"] }
+ab_glyph = "0.2"
