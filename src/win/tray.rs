@@ -19,9 +19,9 @@ static TO: OnceLock<Sender<Pick>> = OnceLock::new();
 const CALL: u32 = WM_APP + 9;
 /// Setup looks for these three names in `scripts/setup.iss`: the window it asks to quit, the sign that a copy still runs, and
 /// the message of a copy that could not start.
-const WINDOW: &str = "LineRachelTray";
-pub const NO_START: &str = "Line Rachel can't start";
-const RUNNING: &str = "line-rachel-running";
+const WINDOW: &str = "TalkItDoneTray";
+pub const NO_START: &str = "Talk It Done Desktop can't start";
+const RUNNING: &str = "talk-it-done-desktop-running";
 
 /// Marks that a copy runs. Not true: another one does already.
 pub fn only_copy() -> bool {

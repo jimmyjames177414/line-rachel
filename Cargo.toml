@@ -7,11 +7,11 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 
 [package]
-name = "line-rachel"
-version = "0.3.0"
+name = "talk-it-done-desktop"
+version = "0.4.0"
 edition = "2021"
 publish = false
-default-run = "line-rachel"
+default-run = "talk-it-done-desktop"
 
 [features]
 # A window with buttons and fields to test on. Never part of what is given out.

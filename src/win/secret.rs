@@ -5,7 +5,7 @@ use windows::Win32::Foundation::FILETIME;
 use windows::Win32::Security::Credentials::*;
 
 fn name(of: &str) -> String {
-    format!("Line Rachel/{of}")
+    format!("Talk It Done Desktop/{of}")
 }
 pub fn get(of: &str) -> Option<String> {
     unsafe {

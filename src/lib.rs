@@ -1,5 +1,5 @@
 //! touches: nothing
-//! The part of Line Rachel that reaches the real PC. What each file may touch is written on its first line, and
+//! The part of Talk It Done Desktop that reaches the real PC. What each file may touch is written on its first line, and
 //! `crates/core/tests/touches.rs` fails when a file goes further.
 #[cfg(windows)]
 pub mod app;

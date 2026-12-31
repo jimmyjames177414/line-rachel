@@ -113,7 +113,7 @@ pub fn run() -> Result<(), String> {
     let (talk_tx, talk) = channel();
     keys::watch(key, talk_tx)?;
     let (pick_tx, picks) = channel();
-    let _tray = Tray::start(format!("Line Rachel: hold {} to talk, tap it to type", s.talk_key), pick_tx);
+    let _tray = Tray::start(format!("Talk It Done Desktop: hold {} to talk, tap it to type", s.talk_key), pick_tx);
 
     let tickets = Arc::new(Tickets::default());
     let (tasks, inbox) = channel::<(u64, String)>();

@@ -13,8 +13,8 @@ fn main() {
 
 #[cfg(windows)]
 mod imp {
-    use line_rachel::win::{stop::Stops, wide, OURS};
     use std::sync::OnceLock;
+    use talk_it_done_desktop::win::{stop::Stops, wide, OURS};
     use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
     use windows::Win32::Graphics::Gdi::{GetStockObject, WHITE_BRUSH};
     use windows::Win32::System::LibraryLoader::{GetModuleHandleW, LoadLibraryW};
@@ -61,7 +61,7 @@ mod imp {
         let _ = LOG.set(arg);
         unsafe {
             let Ok(module) = GetModuleHandleW(None) else { return };
-            let class = wide("LineRachelPractice");
+            let class = wide("TalkItDonePractice");
             RegisterClassW(&WNDCLASSW {
                 lpfnWndProc: Some(proc),
                 hInstance: module.into(),

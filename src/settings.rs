@@ -1,5 +1,5 @@
 //! touches: files
-//! One small file: %APPDATA%\Line Rachel\settings.json. Keys for AI services are not in it.
+//! One small file: %APPDATA%\Talk It Done Desktop\settings.json. Keys for AI services are not in it.
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
@@ -41,7 +41,7 @@ impl Default for Model {
 }
 
 pub fn folder() -> PathBuf {
-    let root = std::env::var_os("LINE_RACHEL_HOME").map(PathBuf::from).or_else(|| std::env::var_os("APPDATA").map(|a| PathBuf::from(a).join("Line Rachel")));
+    let root = std::env::var_os("TALK_IT_DONE_HOME").map(PathBuf::from).or_else(|| std::env::var_os("APPDATA").map(|a| PathBuf::from(a).join("Talk It Done Desktop")));
     root.unwrap_or_else(|| PathBuf::from("."))
 }
 pub fn file() -> PathBuf {

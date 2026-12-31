@@ -247,9 +247,7 @@ impl Desk {
         if h.is_invalid() {
             return Err("there is no window in front".into());
         }
-        let mut pid = 0;
-        unsafe { GetWindowThreadProcessId(h, Some(&mut pid)) };
-        if pid == unsafe { GetCurrentProcessId() } {
+        if ours(h) {
             return Err("my own window is in front".into());
         }
         let mut w = window_of(h);
@@ -448,9 +446,16 @@ impl Desk {
     }
 }
 
-/// Titles of all windows that can be seen.
+/// Is it a window of this app?
+fn ours(h: HWND) -> bool {
+    let mut pid = 0;
+    unsafe { GetWindowThreadProcessId(h, Some(&mut pid)) };
+    pid == unsafe { GetCurrentProcessId() }
+}
+
+/// Titles of all windows that can be seen. Not our own: the panel is there during every task and proves nothing.
 pub fn titles() -> Vec<String> {
-    all().into_iter().filter(|h| unsafe { IsWindowVisible(*h) }.as_bool()).map(title_of).filter(|t| !t.is_empty()).collect()
+    all().into_iter().filter(|h| unsafe { IsWindowVisible(*h) }.as_bool() && !ours(*h)).map(title_of).filter(|t| !t.is_empty()).collect()
 }
 
 /// Every window there is, the topmost first.
@@ -488,11 +493,9 @@ fn his(h: HWND) -> bool {
         let style = WINDOW_EX_STYLE(GetWindowLongW(h, GWL_EXSTYLE) as u32);
         let mut class = [0u16; 64];
         let n = GetClassNameW(h, &mut class).max(0) as usize;
-        let mut pid = 0;
-        GetWindowThreadProcessId(h, Some(&mut pid));
         IsWindowVisible(h).as_bool()
             && hidden == 0
-            && pid != GetCurrentProcessId()
+            && !ours(h)
             && !matches!(text(&class[..n]).as_str(), "Progman" | "WorkerW" | "Shell_TrayWnd" | "Shell_SecondaryTrayWnd")
             && (style.contains(WS_EX_APPWINDOW) || !style.contains(WS_EX_TOOLWINDOW) && !style.contains(WS_EX_NOACTIVATE) && GetWindow(h, GW_OWNER).unwrap_or_default().is_invalid())
     }

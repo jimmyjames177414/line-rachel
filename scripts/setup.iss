@@ -1,17 +1,17 @@
-; Makes line-rachel-setup.exe with Inno Setup 6: ISCC /DVersion=0.2.0 scripts\setup.iss
+; Makes talk-it-done-desktop-setup.exe with Inno Setup 6: ISCC /DVersion=0.2.0 scripts\setup.iss
 ; For this user only, without admin rights. No program is ever closed by its name: Setup asks our own window to quit and
 ; waits until our own sign is gone.
 #ifndef Version
   #define Version "0.0.0"
 #endif
-#define Name "Line Rachel"
+#define Name "Talk It Done Desktop"
 ; These three names are in src/win/tray.rs.
-#define Window "LineRachelTray"
-#define NoStart "Line Rachel can''t start"
-#define Running "line-rachel-running"
+#define Window "TalkItDoneTray"
+#define NoStart "Talk It Done Desktop can''t start"
+#define Running "talk-it-done-desktop-running"
 
 [Setup]
-AppId={{25DEDE35-7574-41AC-B2D7-5A4C903FA7A6}
+AppId={{23FB379C-225B-4A9D-B096-59A05ECAAC07}
 AppName={#Name}
 AppVersion={#Version}
 DefaultDirName={localappdata}\Programs\{#Name}
@@ -23,23 +23,23 @@ ArchitecturesInstallIn64BitMode=x64compatible
 MinVersion=10.0.22000
 CloseApplications=no
 OutputDir=..\out
-OutputBaseFilename=line-rachel-setup
-UninstallDisplayIcon={app}\line-rachel.exe
+OutputBaseFilename=talk-it-done-desktop-setup
+UninstallDisplayIcon={app}\talk-it-done-desktop.exe
 WizardStyle=modern
 
 [Files]
-Source: "..\target\release\line-rachel.exe"; DestDir: "{app}"; Flags: ignoreversion
-Source: "..\target\release\line-rachel-stop.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\target\release\talk-it-done-desktop.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\target\release\talk-it-done-desktop-stop.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "get-voice.ps1"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\LICENSE"; DestDir: "{app}"; DestName: "LICENSE.txt"; Flags: ignoreversion
 Source: "..\LICENSE-DRAWINGS.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\docs\third-party.txt"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
-Name: "{autoprograms}\{#Name}"; Filename: "{app}\line-rachel.exe"
+Name: "{autoprograms}\{#Name}"; Filename: "{app}\talk-it-done-desktop.exe"
 
 [Run]
-Filename: "{app}\line-rachel.exe"; Description: "Start Line Rachel now"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\talk-it-done-desktop.exe"; Description: "Start Talk It Done Desktop now"; Flags: nowait postinstall skipifsilent
 
 ; His settings stay. The voice pack was not put there by [Files], so it has to be named.
 [UninstallDelete]
@@ -73,7 +73,7 @@ begin
 end;
 
 const
-  StillRuns = 'Line Rachel is still running. Quit it from its icon by the clock, then try again.';
+  StillRuns = 'Talk It Done Desktop is still running. Quit it from its icon by the clock, then try again.';
 
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 begin
@@ -90,7 +90,7 @@ end;
 
 function UpdateReadyMemo(Space, NewLine, MemoUserInfoInfo, MemoDirInfo, MemoTypeInfo, MemoComponentsInfo, MemoGroupInfo, MemoTasksInfo: String): String;
 begin
-  Result := MemoDirInfo + NewLine + NewLine + 'What she needs to hear and to speak is fetched from the internet: about 230 MB. It can take some minutes.';
+  Result := MemoDirInfo + NewLine + NewLine + 'What Line Rachel needs to hear and to speak is fetched from the internet: about 230 MB. It can take some minutes.';
 end;
 
 procedure CurStepChanged(CurStep: TSetupStep);
@@ -102,6 +102,6 @@ begin
     WizardForm.StatusLabel.Caption := 'Fetching speech, about 230 MB. This can take some minutes.';
     Ran := Exec(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'), '-NoProfile -ExecutionPolicy Bypass -File "' + ExpandConstant('{app}\get-voice.ps1') + '"', '', SW_HIDE, ewWaitUntilTerminated, Code);
     if not Ran or (Code <> 0) then
-      SuppressibleMsgBox('Line Rachel is installed, but speech is missing: it could not be fetched. You can type to it. To get speech, run this setup again.', mbInformation, MB_OK, IDOK);
+      SuppressibleMsgBox('Talk It Done Desktop is installed, but speech is missing: it could not be fetched. You can type to it. To get speech, run this setup again.', mbInformation, MB_OK, IDOK);
   end;
 end;

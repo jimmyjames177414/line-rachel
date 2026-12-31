@@ -58,7 +58,7 @@ unsafe fn talk(url: &str, heads: &str, body: &str, seconds: i32) -> Result<Strin
         None => (host, if secure { 443 } else { 80 }),
     };
     let last = |what: &str| format!("{what} ({})", windows::core::Error::from_thread().code().0 & 0xffff);
-    let s = H(WinHttpOpen(wide("line-rachel").ptr(), WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, PCWSTR::null(), PCWSTR::null(), 0));
+    let s = H(WinHttpOpen(wide("talk-it-done-desktop").ptr(), WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, PCWSTR::null(), PCWSTR::null(), 0));
     if s.0.is_null() {
         return Err(last("no web client"));
     }

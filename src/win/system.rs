@@ -74,7 +74,7 @@ unsafe fn shown(i: &IShellItem, how: SIGDN) -> Option<String> {
     s
 }
 
-/// The Start menu's own list: name, and what Windows calls it.
+/// The Start menu's own list without this app: name, and what Windows calls it.
 pub fn apps() -> Vec<(String, String)> {
     on_own_thread(true, || unsafe {
         let mut out = vec![];
@@ -91,6 +91,7 @@ pub fn apps() -> Vec<(String, String)> {
                 out.push((name, id));
             }
         }
+        out.retain(|(name, _)| name != super::APP);
         out
     })
     .unwrap_or_default()

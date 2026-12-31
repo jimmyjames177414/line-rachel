@@ -124,7 +124,7 @@ mod tests {
     struct Place(PathBuf);
     impl Place {
         fn new(name: &str) -> Self {
-            let p = std::env::temp_dir().join(format!("line-rachel-files-{name}-{}", std::process::id()));
+            let p = std::env::temp_dir().join(format!("talk-it-done-desktop-files-{name}-{}", std::process::id()));
             let _ = std::fs::remove_dir_all(&p);
             for d in ["in\\deep", "out", "else"] {
                 std::fs::create_dir_all(p.join(d)).unwrap();

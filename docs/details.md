@@ -4,11 +4,11 @@ Back to the [README](../README.md).
 
 ## Update, remove, check
 
-To update, run a newer setup. It asks the running app to quit first.
+To update, run a newer setup. It asks the running app to quit first. Only version 0.3.0 has to go by hand: it was called Line Rachel, and you remove it under **Settings > Apps**.
 
-To remove it, use **Settings > Apps** in Windows. Your settings in `%APPDATA%\Line Rachel` and your keys stay. `line-rachel key anthropic` with an empty line removes a key.
+To remove it, use **Settings > Apps** in Windows. Your settings in `%APPDATA%\Talk It Done Desktop` and your keys stay. `talk-it-done-desktop key anthropic` with an empty line removes a key.
 
-`line-rachel check` in a terminal says what is ready and what is missing.
+`talk-it-done-desktop check` in a terminal says what is ready and what is missing.
 
 ## Files
 
@@ -31,7 +31,7 @@ Banks, payment pages and password managers are left out, and the AI is only told
 
 What was only read can't be pressed. For that the window comes to the front first, and from there on every rule holds as always. A page, a mail or a document in another window counts as read, so she asks before she acts on it somewhere else. And when a page was read before, everything she takes from another window is asked about, too: the page may have sent her there.
 
-`line-rachel windows` in a terminal prints the list, the way the AI gets it. `line-rachel look` does the same for the window in front.
+`talk-it-done-desktop windows` in a terminal prints the list, the way the AI gets it. `talk-it-done-desktop look` does the same for the window in front.
 
 ## Show me
 
@@ -58,4 +58,4 @@ A yes-or-no question ends with "Hold F9 for yes. Tap it for no." A screen reader
 
 ## What is written down
 
-`%APPDATA%\Line Rachel\diary.log` holds one line per event: the time, the kind of step, the number of the rule, the place on the screen she pointed at. It never holds what you said, typed or saw.
+`%APPDATA%\Talk It Done Desktop\diary.log` holds one line per event: the time, the kind of step, the number of the rule, the place on the screen she pointed at. It never holds what you said, typed or saw.
