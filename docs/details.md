@@ -39,6 +39,10 @@ Sentences that begin with "show me how", "show me where", "where is", "where do 
 
 After each press the AI gets the new list of buttons, at most 20 times. It ends at the last button, with Esc, or when nothing happens for 90 seconds.
 
+## Circle something
+
+"Circle the total", "highlight the part about opening hours": her line goes around it, follows it when you scroll, and leaves after twelve seconds, with Esc, or when the window changes. It works for everything in the window in front that has a name or a text.
+
 ## Without looking
 
 | You hear | It means |

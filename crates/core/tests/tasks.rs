@@ -736,3 +736,41 @@ fn a_bank_whose_address_is_not_told_stays_private_everywhere() {
     assert_eq!(run(&mut pc, "go to the sums"), Ending::Checked(Outcome::Done));
     assert!(!pc.sent[1].contains("Chase") && pc.sent[1].contains("some windows are left out"), "{}", pc.sent[1]);
 }
+
+#[test]
+fn the_line_goes_around_a_part_and_presses_nothing() {
+    let part = |n: u32, name: &str, area| line_core::screen::Item { area, ..item(n, Role::Text, name) };
+    let bill =
+        Screen { window: window(3, "notepad", "Bill"), items: vec![part(1, "Soup", (100, 100, 200, 20)), part(2, "Total", (100, 300, 80, 20)), part(3, "$128", (300, 310, 60, 30))], cut: false };
+    let mut pc = Pc::new(bill, &[r#"{"circle":[2,3],"say":"Here is the total."}"#]);
+    let mut looks = 0;
+    pc.on_look = Some(Box::new(move |p| {
+        looks += 1;
+        if looks == 5 {
+            // He scrolls: the line follows.
+            p.screen.items.iter_mut().for_each(|i| i.area.1 -= 50);
+        }
+    }));
+    assert_eq!(run(&mut pc, "circle the total"), Ending::Shown);
+    let rings: Vec<_> = pc.moods.iter().filter(|m| matches!(m, Mood::Pointing(..))).collect();
+    assert_eq!(rings, [&Mood::Pointing(100, 300, 260, 40), &Mood::Pointing(100, 250, 260, 40)]);
+    assert_eq!((pc.said, pc.did.len(), pc.asked.len(), pc.moods.last()), (vec!["Here is the total.".to_string()], 0, 0, Some(&Mood::Resting)));
+    assert!((12_000..20_000).contains(&pc.now), "it stays a while: {}", pc.now);
+}
+#[test]
+fn the_line_leaves_with_the_window_and_with_esc() {
+    let answer = r#"{"circle":[2],"say":"Here is Save."}"#;
+    let mut pc = Pc::new(letter(), &[r#"{"circle":[77]}"#, answer]);
+    let mut looks = 0;
+    pc.on_look = Some(Box::new(move |p| {
+        looks += 1;
+        if looks == 5 {
+            p.screen.window = window(2, "notepad", "Another letter - Notepad");
+        }
+    }));
+    assert_eq!(run(&mut pc, "circle save"), Ending::Shown);
+    assert!(pc.sent[1].contains("isn't on the list") && pc.now < 8_000, "{}", pc.now);
+    let mut pc = Pc::new(letter(), &[answer]);
+    pc.stop_at = Some(5_000);
+    assert_eq!(run(&mut pc, "circle save"), Ending::Stopped);
+}

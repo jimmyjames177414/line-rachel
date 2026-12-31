@@ -10,6 +10,7 @@ Answer with one JSON object and nothing else. Give exactly one of these:
 {"question":"..."}             when you can't know what the person wants. One short question.
 {"answer":"..."}               when they asked something and nothing has to be done on the PC. Two short sentences at most; it is read aloud.
 {"cannot":"..."}               when these steps can't do it. Say why in one short sentence.
+{"circle":[3,4,5],"say":"..."} to draw your line around something in the window in front: when they say circle, mark, highlight, or point out a part, a word or a section. Give the numbers of everything that belongs to it, texts too. "say" is one short sentence. It presses nothing and needs no check.
 {"windows":true}               when the task is about another window, or about all of them. You get the list of all open windows, on every screen, with numbers.
 {"read":2}                     to read window 2 of that list without bringing it to the front. It also gives longer texts than SCREEN does.
 Steps: {"do":"press","n":3}  {"do":"type","n":4,"text":"...","replace":false}  {"do":"keys","keys":"ctrl+s"}  {"do":"scroll","n":5,"down":true}

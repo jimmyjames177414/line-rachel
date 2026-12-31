@@ -22,6 +22,8 @@ const QUESTION_MS: u64 = 120_000;
 /// While it only points, it looks this often whether he did it. After this long without any change it stops pointing.
 const WATCH_MS: u32 = 700;
 const QUIET_MS: u64 = 90_000;
+/// So long the line stays around what he asked to see.
+const CIRCLE_MS: u64 = 12_000;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Ending {
@@ -510,6 +512,17 @@ impl Session {
                     tell(w, Mood::Failed, &c);
                     return Ending::CannotDo;
                 }
+                Reply::Circle { ns, say } => {
+                    let Some(items) = ns.iter().map(|n| screen.item(*n)).collect::<Option<Vec<_>>>() else {
+                        bad += 1;
+                        if bad >= MOST_BAD_REPLIES {
+                            return broke(w, "the AI kept giving answers I can't use");
+                        }
+                        say_first = "One of those numbers isn't on the list. Use the numbers of the newest list.".into();
+                        continue;
+                    };
+                    return circle(w, &screen, &items, &say);
+                }
                 Reply::Windows => {
                     doing = "Looking at the open windows".into();
                     w.show(Mood::Thinking, &doing);
@@ -873,6 +886,45 @@ fn ask(w: &mut dyn Viewer, system: &str, talk: &mut Vec<Said>, text: String) -> 
     let answer = answer.map_err(|e| broke(w, &format!("the AI did not answer: {e}")))?;
     talk.push(Said { model: true, text: answer.clone() });
     Ok(answer)
+}
+
+/// The box around all of these: x, y, width, height.
+fn around(areas: &[(i32, i32, i32, i32)]) -> Option<(i32, i32, i32, i32)> {
+    let (x, y) = (areas.iter().map(|a| a.0).min()?, areas.iter().map(|a| a.1).min()?);
+    Some((x, y, areas.iter().map(|a| a.0 + a.2).max()? - x, areas.iter().map(|a| a.1 + a.3).max()? - y))
+}
+
+/// The line goes around a part of the window, follows it when it moves, and leaves with it. `w` has no hand here.
+fn circle(w: &mut dyn Viewer, planned: &Screen, items: &[&Item], say: &str) -> Ending {
+    let from = w.now();
+    let mut ring = None;
+    while w.now().saturating_sub(from) < CIRCLE_MS {
+        let at = w.look().ok().filter(|s| Spot::of(&s.window) == Spot::of(&planned.window)).and_then(|s| {
+            let there: Vec<_> = s.items.iter().filter(|i| items.iter().any(|o| same(i, o))).map(|i| i.area).collect();
+            around(&there)
+        });
+        if w.stopped() {
+            return stopped(w);
+        }
+        match at {
+            Some(a) if ring != at => {
+                w.show(Mood::Pointing(a.0, a.1, a.2, a.3), say);
+                if ring.is_none() {
+                    w.say(say);
+                }
+            }
+            Some(_) => {}
+            None if ring.is_some() => break,
+            None => return broke(w, "it went away before I could draw around it"),
+        }
+        ring = at;
+        w.wait(WATCH_MS);
+        if w.stopped() {
+            return stopped(w);
+        }
+    }
+    w.show(Mood::Resting, "");
+    Ending::Shown
 }
 
 enum Watched {

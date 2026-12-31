@@ -83,6 +83,7 @@ Then hold **F9** and try one of these:
 | "What time is it?" | She answers. This one needs no AI |
 | "Turn on dark mode", then "Undo that" | There and back, each with its receipt. No AI here either |
 | "Where do I change the size of the text?" | With a settings window in front: her line shows you the way |
+| "Circle the part with the prices" | Her line goes around it, and stays there for twelve seconds. She presses nothing |
 | "Which windows are open?" | She tells you, without touching any of them |
 | "Write a thank-you note to Anna" | With an empty letter in front: she writes, then checks. She is told to stop there: Save is only for when you ask for it |
 
