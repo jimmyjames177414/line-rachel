@@ -653,10 +653,19 @@ fn i7_a_page_behind_another_window() {
     for (x, y, w, t) in [(420, 200, 560, 420), (80, 80, 520, 380)] {
         let _ = unsafe { SetWindowPos(the_page(), None, x, y, w, t, SWP_NOZORDER | SWP_NOACTIVATE) };
         nap(1500);
-        let at = Instant::now();
-        let all = eyes::windows(&h.reader, || false);
-        let it = all.iter().find(|o| o.window.title == "Weather page").expect("the page is on the list").clone();
-        println!("listed in {} ms: {:?}, its address {:?}", at.elapsed().as_millis(), it.stands, it.window.page);
+        // A list is never held up for long. A browser that has only just started may still owe its address the first time.
+        let listed = || {
+            let at = Instant::now();
+            let all = eyes::windows(&h.reader, || false);
+            let it = all.iter().find(|o| o.window.title == "Weather page").expect("the page is on the list").clone();
+            println!("listed in {} ms: {:?}, its address {:?}", at.elapsed().as_millis(), it.stands, it.window.page);
+            it
+        };
+        let mut it = listed();
+        if it.window.page.is_none() {
+            nap(1000);
+            it = listed();
+        }
         let at = Instant::now();
         let s = eyes::read(&h.reader, &it.window).map(|s| line_core::prompt::text(&s));
         println!("read in {} ms: {s:?}", at.elapsed().as_millis());
