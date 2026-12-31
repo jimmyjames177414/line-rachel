@@ -69,6 +69,30 @@ fn codex_does_nothing_extra() {
     assert!(saved[2].contains(&true), "and here somebody did");
 }
 
+/// He asked her to circle a section of the window in front, and she said she couldn't.
+#[test]
+fn codex_draws_around_a_part() {
+    if std::env::var("LINE_RACHEL_CODEX").is_err() {
+        return;
+    }
+    let screen = "SCREEN\nprogram: chrome\ntitle: Plans - Google Chrome\npage: https://plans.example/\n1 link \"Home\"\n2 text \"Our plans\"\n3 text \"Basic\"\n4 text \"$5 a month\"\n5 button \"Choose Basic\"\n6 text \"Family\"\n7 text \"$12 a month\"\n8 text \"Up to six people\"\n9 button \"Choose Family\"\n10 text \"Questions and answers\"\n11 link \"Can I cancel?\"\nEND";
+    let mut b = Brain::new(Model::default());
+    for (said, must, must_not) in [
+        ("Circle the family plan section", vec![6, 7, 8], vec![1, 3, 4, 10, 11]),
+        ("Can you draw a circle around the questions part?", vec![10], vec![3, 4, 6, 7]),
+        ("Highlight the cheapest price for me", vec![4], vec![7, 10, 11]),
+        ("In the active window, circle the section with the prices", vec![4, 7], vec![1, 11]),
+    ] {
+        let talk = [Said { model: false, text: format!("The person says: {said}\n{screen}") }];
+        let a = (0..4)
+            .find_map(|_| b.ask(line_core::prompt::SYSTEM, &talk, &|| false).map_err(|e| std::thread::sleep(std::time::Duration::from_secs(if e.contains("429") { 12 } else { 1 }))).ok())
+            .unwrap();
+        println!("{said} -> {a}");
+        let r = read(&a);
+        assert!(matches!(&r, Ok(Reply::Circle { ns, .. }) if must.iter().all(|n| ns.contains(n)) && !must_not.iter().any(|n| ns.contains(n))), "{r:?}");
+    }
+}
+
 /// He asked her whether she sees his whole desktop, and she said no.
 #[test]
 fn codex_finds_the_other_windows() {

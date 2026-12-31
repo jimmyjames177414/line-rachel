@@ -22,6 +22,11 @@ pub enum Reply {
     CannotDo(String),
     /// An answer in words, when nothing has to be done on the PC.
     Answer(String),
+    /// The line goes around these controls, and nothing else happens. For "circle the total".
+    Circle {
+        ns: Vec<u32>,
+        say: String,
+    },
     /// It wants to know which windows are open.
     Windows,
     /// It wants to read the window with this number on that list.
@@ -31,6 +36,10 @@ pub enum Reply {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Raw {
+    #[serde(default)]
+    circle: Option<Vec<u32>>,
+    #[serde(default)]
+    say: Option<String>,
     #[serde(default)]
     windows: Option<bool>,
     #[serde(default)]
@@ -78,9 +87,18 @@ pub fn read(text: &str) -> Result<Reply, String> {
     let steps = raw.steps.unwrap_or_default();
     let finished = raw.finished.unwrap_or(false);
     let windows = raw.windows.unwrap_or(false);
-    let kinds = [!steps.is_empty(), finished, question.is_some(), cannot.is_some(), answer.is_some(), windows, raw.read.is_some()].iter().filter(|x| **x).count();
+    let kinds = [!steps.is_empty(), finished, question.is_some(), cannot.is_some(), answer.is_some(), windows, raw.read.is_some(), raw.circle.is_some()].iter().filter(|x| **x).count();
     if kinds != 1 {
-        return Err("give exactly one of steps, finished, question, cannot, answer, windows or read".into());
+        return Err("give exactly one of steps, finished, question, cannot, answer, windows, read or circle".into());
+    }
+    if let Some(ns) = raw.circle {
+        if ns.is_empty() {
+            return Err("\"circle\" needs at least one number".into());
+        }
+        return Ok(Reply::Circle { ns, say: short(set(raw.say).unwrap_or("Here it is.".into())) });
+    }
+    if raw.say.is_some() {
+        return Err("\"say\" only goes with \"circle\"".into());
     }
     if windows {
         return Ok(Reply::Windows);
@@ -193,6 +211,7 @@ mod tests {
         assert_eq!(read(r#"{"check":{"text_shown":{"text":"Saved"}},"steps":[{"press":{"n":3}},{"type":{"n":4,"text":"hi"}}]}"#).unwrap(), r, "the other way to write it");
         assert!(matches!(r, Reply::Steps { check: Some(Check::TextShown { .. }), steps, last: false } if steps.len() == 2));
         assert_eq!(read("```json\n{\"finished\":true}\n```").unwrap(), Reply::Finished);
+        assert_eq!(read(r#"{"circle":[3,4],"say":"The total."}"#), Ok(Reply::Circle { ns: vec![3, 4], say: "The total.".into() }));
         assert_eq!((read(r#"{"windows":true}"#), read(r#"{"read":2}"#)), (Ok(Reply::Windows), Ok(Reply::Read(2))));
     }
     #[test]
@@ -203,6 +222,9 @@ mod tests {
             "{}",
             r#"{"finished":true,"answer":"x"}"#,
             r#"{"windows":false}"#,
+            r#"{"circle":[]}"#,
+            r#"{"circle":[3],"steps":[{"do":"press","n":3}]}"#,
+            r#"{"say":"x","steps":[{"do":"press","n":3}]}"#,
             r#"{"windows":true,"read":2}"#,
             r#"{"read":2,"steps":[{"do":"press","n":3}]}"#,
             r#"{"read":"mail"}"#,
