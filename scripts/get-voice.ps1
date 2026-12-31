@@ -24,7 +24,7 @@ if ((Test-Path $mark) -and (Get-Content $mark -Raw).Trim() -eq $want) {
 }
 New-Item -ItemType Directory -Force $To | Out-Null
 foreach ($p in $parts) {
-  $file = Join-Path ([IO.Path]::GetTempPath()) ("line-rachel-" + [Guid]::NewGuid().ToString('N') + '.tar.bz2')
+  $file = Join-Path ([IO.Path]::GetTempPath()) ("talk-it-done-desktop-" + [Guid]::NewGuid().ToString('N') + '.tar.bz2')
   try {
     Write-Host "Fetching the $($p.Name)..."
     Invoke-WebRequest -UseBasicParsing -TimeoutSec 60 -Uri $p.Url -OutFile $file

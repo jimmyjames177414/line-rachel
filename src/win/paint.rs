@@ -69,13 +69,13 @@ impl Line {
 
     unsafe fn paint(&self, rachel: bool) {
         let Ok(module) = GetModuleHandleW(None) else { return };
-        let class = wide("LineRachelPaint");
+        let class = wide("TalkItDonePaint");
         let c = WNDCLASSW { lpfnWndProc: Some(plain), hInstance: module.into(), lpszClassName: class.ptr(), ..Default::default() };
         RegisterClassW(&c);
         let Ok(h) = CreateWindowExW(
             WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
             class.ptr(),
-            wide("Line Rachel").ptr(),
+            wide("Talk It Done Desktop").ptr(),
             WS_POPUP,
             0,
             0,
@@ -467,7 +467,7 @@ mod tests {
             assert!(!px(-140.0, -280.0), "and nothing on the button itself");
             let bar = |part: f32| px(LEFT + (W - LEFT - 22.0) * part, H - 6.5);
             assert_eq!((bar(0.05), bar(0.45), bar(0.55), bar(0.95)), (held > 0.0, held > 0.0, held > 0.9, held > 0.9), "{held}");
-            if let Ok(f) = std::env::var("LINE_RACHEL_PICTURE") {
+            if let Ok(f) = std::env::var("TALK_IT_DONE_PICTURE") {
                 let mut out = format!("P6 {} {} 255\n", p.width(), p.height()).into_bytes();
                 out.extend(p.pixels().iter().flat_map(|c| [c.red(), c.green(), c.blue()]));
                 std::fs::write(format!("{f}-{held}.ppm"), out).unwrap();

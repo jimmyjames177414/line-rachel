@@ -1,4 +1,4 @@
-The parts by others inside line-rachel.exe and line-rachel-stop.exe, with their licences.
+The parts by others inside talk-it-done-desktop.exe and talk-it-done-desktop-stop.exe, with their licences.
 
 ====================================================================================================
 arrayref 0.3.9 (BSD-2-Clause)

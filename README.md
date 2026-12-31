@@ -1,14 +1,16 @@
-<h1 align="center">Line Rachel</h1>
-<p align="center"><b>The desktop assistant for Windows that says "done" only after she has looked.</b></p>
+<h1 align="center">Talk It Done Desktop</h1>
+<p align="center"><b>Say it, and Line Rachel does it on your Windows PC. She says "done" only after she has looked.</b></p>
 <p align="center"><img src="docs/pictures/hero.gif" width="760" alt="Somebody holds F9 and says: Write a thank-you note to Anna and save it. In a dark panel at the bottom of the screen is Line Rachel, a woman with curly hair, drawn with one white line. Her line runs out of the drawing, goes around the text field, and the note appears in it. Then it circles the button Save. A green tick grows out of the line, and she says: I saved thank-you.docx at 9:14 AM. I checked the file."></p>
 <p align="center"><b>For everybody who would rather say it than click it, who wants to be shown where things are, or who wants an AI that asks first.</b></p>
 <p align="center"><sub>Windows 11. Written in Rust. The two programs are under 3 MB together, without the speech files.</sub></p>
 
 Hold **F9** and say what you want, or tap **F9** and type it. Her line runs across your screen to the button that comes next, *before* it is pressed. When the job is over, she tells you whether it was checked, and how.
 
-Line Rachel is drawn with one line, and that line is also her pointing finger and her answer. It makes waves while she listens, ties an amber knot when she needs you, and ends in a green tick when the result was checked. When it could not be checked, the line breaks, and she says so.
+Line Rachel is the one you talk to. She is drawn with one line, and that line is also her pointing finger and her answer. It makes waves while she listens, ties an amber knot when she needs you, and ends in a green tick when the result was checked. When it could not be checked, the line breaks, and she says so.
 
 The code is under the [MIT licence](LICENSE). The drawings are not: see [LICENSE-DRAWINGS.md](LICENSE-DRAWINGS.md).
+
+Want to talk to the Claude Code sessions on your PC from the kitchen instead? That is a project of its own: [Talk It Done](https://github.com/jimmyjames177414/talk-it-done).
 
 [Why you'll want it](#why-youll-want-it) · [Try it](#try-it) · [How it stays safe](#how-it-stays-safe) · [What she can't do yet](#what-she-cant-do-yet) · [Which AI](#which-ai) · [For whoever works on it](#for-whoever-works-on-it) · [All the details](docs/details.md)
 
@@ -72,9 +74,9 @@ She says every answer, and a yes-or-no question ends with how to answer it. She 
 
 You need Windows 11 and one AI to plan the steps.
 
-1. Download `line-rachel-setup.exe` from the [newest release](https://github.com/jimmyjames177414/line-rachel/releases/latest) and start it. Press **Install**. It needs no admin rights.
+1. Download `talk-it-done-desktop-setup.exe` from the [newest release](https://github.com/jimmyjames177414/talk-it-done-desktop/releases/latest) and start it. Press **Install**. It needs no admin rights.
 2. It also fetches what she needs to hear and to speak: about 230 MB, and 375 MB on your disk. Without internet the rest is installed and you can type. Run the setup again to get speech later.
-3. The app is in the Start menu as **Line Rachel**. When it runs, an icon sits by the clock.
+3. The app is in the Start menu as **Talk It Done Desktop**. When it runs, an icon sits by the clock.
 
 Then hold **F9** and try one of these:
 
@@ -131,8 +133,8 @@ At first she uses the [Codex](https://github.com/openai/codex) program you are s
 | `kind` | What it uses | What you need |
 | --- | --- | --- |
 | `codex` | Codex, with your ChatGPT plan. It is locked down first; if Codex can't show that it only answers, it isn't used | Codex installed and signed in |
-| `anthropic` | Claude | A key: `line-rachel key anthropic` |
-| `openai` | OpenAI, or any service that speaks its language | The model's `name`, maybe a `url`, and a key: `line-rachel key openai` |
+| `anthropic` | Claude | A key: `talk-it-done-desktop key anthropic` |
+| `openai` | OpenAI, or any service that speaks its language | The model's `name`, maybe a `url`, and a key: `talk-it-done-desktop key openai` |
 | `openai` with `"url": "http://127.0.0.1:11434/v1"` | A model on your own PC, such as Ollama | The model's `name`; no key |
 
 Keys are kept in Windows' Credential Manager, not in the settings file.
@@ -151,7 +153,7 @@ More about [files](docs/details.md#files), [Show me](docs/details.md#show-me), [
 | `crates/core/src/proof.rs` | The checks and the three answers |
 | `src/files.rs` | Moving a file |
 | `src/win` | Everything that calls Windows |
-| `src/bin/line-rachel-stop.rs` | The stop program |
+| `src/bin/talk-it-done-desktop-stop.rs` | The stop program |
 | `scripts/setup.iss` | The setup file. `scripts/try-setup.ps1` tries it on GitHub's machine |
 | `scripts/pictures` | Makes the pictures on this page again, without opening a window: `scripts/pictures/make.sh` |
 | `crates/core/src/aloud.rs`, `src/win/voice.rs` | What she says, written for the ear, and her voice |
@@ -164,6 +166,6 @@ cargo test -p line-core                      the thinking part, on any system
 cargo test --features practice               the rest, on Windows
 ```
 
-The tests on a real window press real keys, so they only run when `LINE_RACHEL_REAL=1` is set. GitHub runs them on every change, and tries the app beside NVDA and the setup file from start to end.
+The tests on a real window press real keys, so they only run when `TALK_IT_DONE_REAL=1` is set. GitHub runs them on every change, and tries the app beside NVDA and the setup file from start to end.
 
 What others made and this app uses: [docs/credits.md](docs/credits.md).

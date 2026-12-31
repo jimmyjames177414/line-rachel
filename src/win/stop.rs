@@ -17,7 +17,7 @@ use windows::Win32::System::Threading::{CreateEventW, OpenEventW, ResetEvent, Se
 pub struct Signal(Owned);
 impl Signal {
     fn name(token: &str, what: &str) -> super::Wide {
-        wide(&format!("Local\\line-rachel-{token}-{what}"))
+        wide(&format!("Local\\talk-it-done-desktop-{token}-{what}"))
     }
     pub fn make(token: &str, what: &str) -> windows::core::Result<Self> {
         unsafe { Ok(Signal(Owned(CreateEventW(None, true, false, Self::name(token, what).ptr())?))) }
@@ -64,7 +64,7 @@ impl Stops {
         let make = |w| Signal::make(&token, w).map_err(|e| format!("the stop signal could not be made: {e}"));
         let (stop, armed, busy, ready) = (make("stop")?, make("armed")?, make("busy")?, make("ready")?);
         let (esc, work) = (make("esc")?, make("work")?);
-        let exe = std::env::current_exe().map_err(|e| e.to_string())?.with_file_name("line-rachel-stop.exe");
+        let exe = std::env::current_exe().map_err(|e| e.to_string())?.with_file_name("talk-it-done-desktop-stop.exe");
         let mut c = Command::new(&exe);
         c.arg(std::process::id().to_string()).arg(&token).creation_flags(CREATE_NO_WINDOW);
         let mut keeper = c.spawn().map_err(|e| format!("the stop program {} did not start: {e}", exe.display()))?;

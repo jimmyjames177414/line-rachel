@@ -238,7 +238,7 @@ impl Codex {
         Ok(())
     }
     fn open(exe: &PathBuf, servers_off: &[String], has: &[String]) -> Result<Self, String> {
-        let folder = std::env::temp_dir().join(format!("line-rachel-codex-{}", std::process::id()));
+        let folder = std::env::temp_dir().join(format!("talk-it-done-desktop-codex-{}", std::process::id()));
         std::fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
         let mut c = Command::new(exe);
         c.args(["app-server", "--stdio"]);
@@ -287,7 +287,7 @@ impl Codex {
             }
         });
         let mut me = Codex { child, to, from, next: 1, folder, kept: VecDeque::new(), usual: String::new() };
-        me.request("initialize", json!({"clientInfo": {"name": "line-rachel", "title": "Line Rachel", "version": env!("CARGO_PKG_VERSION")}}), 15, &|| false)?;
+        me.request("initialize", json!({"clientInfo": {"name": "talk-it-done-desktop", "title": "Talk It Done Desktop", "version": env!("CARGO_PKG_VERSION")}}), 15, &|| false)?;
         me.write(&json!({"method": "initialized"}))?;
         Ok(me)
     }

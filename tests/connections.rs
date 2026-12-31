@@ -1,14 +1,14 @@
-//! Real answers from a real service. Costs a little of his allowance, so only when asked: LINE_RACHEL_CODEX=1.
+//! Real answers from a real service. Costs a little of his allowance, so only when asked: TALK_IT_DONE_CODEX=1.
 #![cfg(windows)]
 use line_core::proof::Check;
 use line_core::reply::{read, read_hint, Hint, Reply};
 use line_core::step::Step;
 use line_core::world::Said;
-use line_rachel::{models::Brain, settings::Model};
+use talk_it_done_desktop::{models::Brain, settings::Model};
 
 #[test]
 fn codex_plans_in_the_right_words() {
-    if std::env::var("LINE_RACHEL_CODEX").is_err() {
+    if std::env::var("TALK_IT_DONE_CODEX").is_err() {
         return;
     }
     let mut b = Brain::new(Model::default());
@@ -26,7 +26,7 @@ fn codex_plans_in_the_right_words() {
 
 #[test]
 fn codex_points_and_moves_files_in_the_right_words() {
-    if std::env::var("LINE_RACHEL_CODEX").is_err() {
+    if std::env::var("TALK_IT_DONE_CODEX").is_err() {
         return;
     }
     let mut b = Brain::new(Model::default());
@@ -47,7 +47,7 @@ fn codex_points_and_moves_files_in_the_right_words() {
 /// On the first try on a real PC it wrote the letter and then pressed Save, which nobody had asked for.
 #[test]
 fn codex_does_nothing_extra() {
-    if std::env::var("LINE_RACHEL_CODEX").is_err() {
+    if std::env::var("TALK_IT_DONE_CODEX").is_err() {
         return;
     }
     let screen = "SCREEN\nprogram: msedge\ntitle: Practice letter\n1 text \"Letter\"\n2 field \"Letter\"\n3 button \"Save\"\n4 text \"Not saved\"\nEND";
@@ -72,7 +72,7 @@ fn codex_does_nothing_extra() {
 /// He asked her to circle a section of the window in front, and she said she couldn't.
 #[test]
 fn codex_draws_around_a_part() {
-    if std::env::var("LINE_RACHEL_CODEX").is_err() {
+    if std::env::var("TALK_IT_DONE_CODEX").is_err() {
         return;
     }
     let screen = "SCREEN\nprogram: chrome\ntitle: Plans - Google Chrome\npage: https://plans.example/\n1 link \"Home\"\n2 text \"Our plans\"\n3 text \"Basic\"\n4 text \"$5 a month\"\n5 button \"Choose Basic\"\n6 text \"Family\"\n7 text \"$12 a month\"\n8 text \"Up to six people\"\n9 button \"Choose Family\"\n10 text \"Questions and answers\"\n11 link \"Can I cancel?\"\nEND";
@@ -96,7 +96,7 @@ fn codex_draws_around_a_part() {
 /// He asked her whether she sees his whole desktop, and she said no.
 #[test]
 fn codex_finds_the_other_windows() {
-    if std::env::var("LINE_RACHEL_CODEX").is_err() {
+    if std::env::var("TALK_IT_DONE_CODEX").is_err() {
         return;
     }
     const FRONT: &str = "SCREEN\nprogram: notepad\ntitle: anna.txt - Notepad\n1 field \"Text editor\" = \"Dear Anna, my train gets in at\" focused\n2 menu \"File\"\nEND";

@@ -1,5 +1,5 @@
 //! On real Windows, with a real window. They press keys, so they run one after the other and only when asked:
-//! LINE_RACHEL_REAL=1 cargo test --features practice --test real_window -- --test-threads=1
+//! TALK_IT_DONE_REAL=1 cargo test --features practice --test real_window -- --test-threads=1
 #![cfg(all(windows, feature = "practice"))]
 // Every child is ended by `Drop` or at the end of its test. A test that fails halfway ends the whole run anyway.
 #![allow(clippy::zombie_processes)]
@@ -9,29 +9,29 @@ use line_core::screen::{place, Item, Role, Screen, Stands};
 use line_core::session::{Ending, Session};
 use line_core::step::Step;
 use line_core::world::Slip;
-use line_rachel::pc::Pc;
-use line_rachel::settings::{Model, Settings};
-use line_rachel::win::{eyes, eyes::Reader, hands::Hand, keys, stop::Stops, wide};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
+use talk_it_done_desktop::pc::Pc;
+use talk_it_done_desktop::settings::{Model, Settings};
+use talk_it_done_desktop::win::{eyes, eyes::Reader, hands::Hand, keys, stop::Stops, wide};
 use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
 
 fn real() -> bool {
-    std::env::var("LINE_RACHEL_REAL").is_ok()
+    std::env::var("TALK_IT_DONE_REAL").is_ok()
 }
 fn nap(ms: u64) {
     std::thread::sleep(Duration::from_millis(ms));
 }
 fn beside() {
     // The stop program must lie beside the program that starts it.
-    let to = std::env::current_exe().unwrap().with_file_name("line-rachel-stop.exe");
+    let to = std::env::current_exe().unwrap().with_file_name("talk-it-done-desktop-stop.exe");
     if !to.exists() {
-        std::fs::copy(env!("CARGO_BIN_EXE_line-rachel-stop"), to).unwrap();
+        std::fs::copy(env!("CARGO_BIN_EXE_talk-it-done-desktop-stop"), to).unwrap();
     }
 }
 struct Practice {
@@ -41,12 +41,12 @@ struct Practice {
 }
 impl Practice {
     fn open(name: &str) -> Self {
-        let log = std::env::temp_dir().join(format!("line-rachel-{name}-{}.log", std::process::id()));
+        let log = std::env::temp_dir().join(format!("talk-it-done-desktop-{name}-{}.log", std::process::id()));
         let _ = std::fs::remove_file(&log);
         std::fs::write(&log, "").unwrap();
         let child = Command::new(env!("CARGO_BIN_EXE_practice")).arg(&log).spawn().unwrap();
         for _ in 0..200 {
-            let h = unsafe { FindWindowW(wide("LineRachelPractice").ptr(), None) }.unwrap_or_default();
+            let h = unsafe { FindWindowW(wide("TalkItDonePractice").ptr(), None) }.unwrap_or_default();
             if !h.is_invalid() {
                 unsafe {
                     // Windows only lets the program that has the input bring a window to the front. One key press gives us that.
@@ -200,7 +200,7 @@ fn d_what_changed_is_not_pressed() {
     for _ in 0..40 {
         nap(100);
         // The newest window of that kind is found first.
-        let h = unsafe { FindWindowW(wide("LineRachelPractice").ptr(), None) }.unwrap_or_default();
+        let h = unsafe { FindWindowW(wide("TalkItDonePractice").ptr(), None) }.unwrap_or_default();
         if h != p.h && !h.is_invalid() {
             tap(VK_MENU);
             unsafe {
@@ -225,9 +225,9 @@ fn e_esc_stops_the_typing_at_once() {
         return;
     }
     let p = Practice::open("stop");
-    let log = std::env::temp_dir().join("line-rachel-stops.log");
+    let log = std::env::temp_dir().join("talk-it-done-desktop-stops.log");
     let _ = std::fs::remove_file(&log);
-    std::env::set_var("LINE_RACHEL_STOP_LOG", &log);
+    std::env::set_var("TALK_IT_DONE_STOP_LOG", &log);
     let h = Arc::new(hand());
     let long = "abcdefgh ".repeat(400);
     let (mut worst, mut late) = (0, 0);
@@ -269,10 +269,10 @@ fn f_a_hanging_app_is_closed_and_no_key_stays_down() {
     if !real() {
         return;
     }
-    let log = std::env::temp_dir().join("line-rachel-hang.log");
+    let log = std::env::temp_dir().join("talk-it-done-desktop-hang.log");
     for round in 0..5 {
         let _ = std::fs::remove_file(&log);
-        let mut c = Command::new(env!("CARGO_BIN_EXE_practice")).arg("hang").env("LINE_RACHEL_STOP_LOG", &log).stdout(Stdio::piped()).spawn().unwrap();
+        let mut c = Command::new(env!("CARGO_BIN_EXE_practice")).arg("hang").env("TALK_IT_DONE_STOP_LOG", &log).stdout(Stdio::piped()).spawn().unwrap();
         let mut line = String::new();
         BufReader::new(c.stdout.take().unwrap()).read_line(&mut line).unwrap();
         assert_eq!(line.trim(), "hanging");
@@ -364,12 +364,12 @@ fn model(answers: Vec<&'static str>) -> (u16, std::thread::JoinHandle<Vec<String
 }
 fn whole(name: &str, task: &str, answers: Vec<&'static str>) -> (String, Vec<String>, Vec<String>, String) {
     let p = Practice::open(name);
-    let home = std::env::temp_dir().join(format!("line-rachel-home-{name}"));
+    let home = std::env::temp_dir().join(format!("talk-it-done-desktop-home-{name}"));
     let _ = std::fs::remove_dir_all(&home);
     std::fs::create_dir_all(&home).unwrap();
     let (port, t) = model(answers);
     std::fs::write(home.join("settings.json"), serde_json::json!({"speak": false, "model": {"kind": "openai", "name": "test", "url": format!("http://127.0.0.1:{port}/v1")}}).to_string()).unwrap();
-    let out = Command::new(env!("CARGO_BIN_EXE_line-rachel")).args(["do", task]).env("LINE_RACHEL_HOME", &home).output().unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_talk-it-done-desktop")).args(["do", task]).env("TALK_IT_DONE_HOME", &home).output().unwrap();
     let said = String::from_utf8_lossy(&out.stdout).to_string() + &String::from_utf8_lossy(&out.stderr);
     println!("{name}: {said}");
     let diary = std::fs::read_to_string(home.join("diary.log")).unwrap_or_default();
@@ -410,16 +410,16 @@ fn i_a_model_that_lies_is_found_out() {
 }
 /// The task and "undo that" need one session, so this runs in here and not in a program of its own.
 fn session(answers: Vec<&'static str>) -> (Session, Pc) {
-    let home = std::env::temp_dir().join("line-rachel-home-undo");
+    let home = std::env::temp_dir().join("talk-it-done-desktop-home-undo");
     std::fs::create_dir_all(&home).unwrap();
-    std::env::set_var("LINE_RACHEL_HOME", &home);
+    std::env::set_var("TALK_IT_DONE_HOME", &home);
     let (port, _) = model(answers);
     let s = Settings { speak: false, model: Model { kind: "openai".into(), name: "test".into(), url: format!("http://127.0.0.1:{port}/v1") }, ..Default::default() };
     beside();
     let stops = Arc::new(Stops::start().unwrap());
     stops.arm();
-    let mouth = Arc::new(line_rachel::win::speak::Mouth::new(home.clone()));
-    (Session::default(), Pc::new(&s, stops, line_rachel::win::paint::Line::start(false), mouth))
+    let mouth = Arc::new(talk_it_done_desktop::win::speak::Mouth::new(home.clone()));
+    (Session::default(), Pc::new(&s, stops, talk_it_done_desktop::win::paint::Line::start(false), mouth))
 }
 #[test]
 fn i3_undo_takes_the_text_back_and_nothing_else() {
@@ -512,7 +512,7 @@ fn i5_undo_in_a_browser() {
     if !real() {
         return;
     }
-    let dir = std::env::temp_dir().join(format!("line-rachel-browser-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("talk-it-done-desktop-browser-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let page = dir.join("page.html");
     std::fs::write(&page, "<title>Practice page</title><label for=t>Letter</label><br><textarea id=t rows=8 cols=60>Dear Anna, </textarea><button>Save</button>").unwrap();
@@ -559,7 +559,7 @@ fn i6_the_windows_behind_the_one_in_front() {
     // A second one, right on top of it.
     let mut front = Command::new(env!("CARGO_BIN_EXE_practice")).arg("").spawn().unwrap();
     wait_for("the second window to cover the first", 10, || {
-        let h = unsafe { FindWindowW(wide("LineRachelPractice").ptr(), wide("Practice").ptr()) }.unwrap_or_default();
+        let h = unsafe { FindWindowW(wide("TalkItDonePractice").ptr(), wide("Practice").ptr()) }.unwrap_or_default();
         if !h.is_invalid() && eyes::front() != h {
             tap(VK_MENU);
             let _ = unsafe { SetForegroundWindow(h) };
@@ -616,7 +616,7 @@ fn i7_a_page_behind_another_window() {
     if !real() {
         return;
     }
-    let dir = std::env::temp_dir().join(format!("line-rachel-behind-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("talk-it-done-desktop-behind-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let page = dir.join("page.html");
     std::fs::write(&page, "<title>Weather page</title><h1>Tomorrow</h1><p>Rain from three in the afternoon.</p><button>Reload</button>").unwrap();
@@ -678,7 +678,7 @@ fn i2_it_shows_the_button_and_leaves_the_press_to_him() {
         find(&eyes::look(&Reader::default()).unwrap(), "Save")
     };
     // He presses Esc once the ring is there. The diary says when that is.
-    let diary = std::env::temp_dir().join("line-rachel-home-show").join("diary.log");
+    let diary = std::env::temp_dir().join("talk-it-done-desktop-home-show").join("diary.log");
     let _ = std::fs::remove_file(&diary);
     let esc = std::thread::spawn(move || {
         let from = Instant::now();
@@ -706,13 +706,13 @@ fn j_dark_mode_there_and_back() {
     if !real() || std::env::var("CI").is_err() {
         return;
     }
-    let was = line_rachel::win::system::dark().unwrap_or(false);
+    let was = talk_it_done_desktop::win::system::dark().unwrap_or(false);
     let word = |d: bool| if d { "turn on dark mode" } else { "turn off dark mode" };
     let (said, asked, _, _) = whole("dark", word(!was), vec![]);
     assert!(said.contains("Checked(Done)"), "{said}");
     assert!(asked.is_empty());
-    assert_eq!(line_rachel::win::system::dark().unwrap(), !was);
-    line_rachel::win::system::set_dark(was).unwrap();
+    assert_eq!(talk_it_done_desktop::win::system::dark().unwrap(), !was);
+    talk_it_done_desktop::win::system::set_dark(was).unwrap();
 }
 
 fn wait_for(what: &str, seconds: u64, mut ok: impl FnMut() -> bool) {
@@ -733,15 +733,15 @@ fn write_like_a_person(text: &str) {
     }
 }
 
-/// The app itself beside NVDA, a real screen reader. Only on a test machine: LINE_RACHEL_NVDA is the path of its nvda.exe.
+/// The app itself beside NVDA, a real screen reader. Only on a test machine: TALK_IT_DONE_NVDA is the path of its nvda.exe.
 /// Our own answers come from our own voice, so they are not in NVDA's log. `pc.rs` has the test for their words.
 #[test]
 fn k_a_screen_reader_says_the_box_and_our_keys_still_work() {
-    let Ok(nvda) = std::env::var("LINE_RACHEL_NVDA") else { return };
+    let Ok(nvda) = std::env::var("TALK_IT_DONE_NVDA") else { return };
     if !real() {
         return;
     }
-    let dir = std::env::temp_dir().join("line-rachel-nvda");
+    let dir = std::env::temp_dir().join("talk-it-done-desktop-nvda");
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     // No sound card is needed, and no question at the start.
@@ -762,8 +762,8 @@ fn k_a_screen_reader_says_the_box_and_our_keys_still_work() {
     let home = dir.join("home");
     std::fs::create_dir_all(&home).unwrap();
     std::fs::write(home.join("settings.json"), serde_json::json!({"speak": false, "model": {"kind": "openai", "name": "test", "url": format!("http://127.0.0.1:{port}/v1")}}).to_string()).unwrap();
-    let mut app = Command::new(env!("CARGO_BIN_EXE_line-rachel")).env("LINE_RACHEL_HOME", &home).spawn().unwrap();
-    wait_for("the app to start", 30, || unsafe { FindWindowW(wide("LineRachelTray").ptr(), None) }.is_ok());
+    let mut app = Command::new(env!("CARGO_BIN_EXE_talk-it-done-desktop")).env("TALK_IT_DONE_HOME", &home).spawn().unwrap();
+    wait_for("the app to start", 30, || unsafe { FindWindowW(wide("TalkItDoneTray").ptr(), None) }.is_ok());
     nap(1000);
 
     // He taps the talk key: the box opens, and NVDA says what it is for.
@@ -771,7 +771,7 @@ fn k_a_screen_reader_says_the_box_and_our_keys_still_work() {
     tap(VK_F9);
     let mut seen = std::collections::BTreeSet::new();
     wait_for("the box to open in front", 10, || {
-        let open = unsafe { FindWindowW(wide("LineRachelType").ptr(), None) };
+        let open = unsafe { FindWindowW(wide("TalkItDoneType").ptr(), None) };
         if seen.insert((open.is_ok(), eyes::title_of(eyes::front()))) {
             println!("box open: {}, in front: {:?}", open.is_ok(), eyes::title_of(eyes::front()));
         }

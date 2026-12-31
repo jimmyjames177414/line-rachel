@@ -1,5 +1,5 @@
 //! touches: nothing
-//! The thinking part of Line Rachel. It cannot reach the screen, the mouse, the disk or the internet by itself:
+//! The thinking part of Talk It Done Desktop. It cannot reach the screen, the mouse, the disk or the internet by itself:
 //! everything outside comes in through the traits in `world`, so every test runs on a pretend PC.
 #![forbid(unsafe_code)]
 

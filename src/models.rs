@@ -58,10 +58,10 @@ impl Brain {
         let m = &self.model;
         match m.kind.as_str() {
             "codex" => codex::find(&m.url).map(|_| ()).ok_or_else(|| "Codex isn't installed on this PC. Install it and sign in, or choose another model in settings.json".into()),
-            "anthropic" => secret::get("anthropic").map(|_| ()).ok_or_else(|| "there is no key for Claude yet. Run: line-rachel key anthropic".into()),
+            "anthropic" => secret::get("anthropic").map(|_| ()).ok_or_else(|| "there is no key for Claude yet. Run: talk-it-done-desktop key anthropic".into()),
             "openai" if m.name.is_empty() => Err("settings.json doesn't name a model yet".into()),
             "openai" if m.url.to_lowercase().starts_with("http://") => Ok(()),
-            "openai" => secret::get("openai").map(|_| ()).ok_or_else(|| "there is no key for the AI service yet. Run: line-rachel key openai".into()),
+            "openai" => secret::get("openai").map(|_| ()).ok_or_else(|| "there is no key for the AI service yet. Run: talk-it-done-desktop key openai".into()),
             other => Err(format!("settings.json asks for \"{other}\", and I know codex, anthropic and openai")),
         }
     }

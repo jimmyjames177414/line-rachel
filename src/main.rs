@@ -1,24 +1,24 @@
 //! touches: windows, files, programs, keyring
-//! line-rachel                 runs the app
-//! line-rachel do "<task>"     does one task and prints how it ended
-//! line-rachel look            prints the window in front, the way the model gets it, after three seconds
-//! line-rachel windows         prints the list of open windows, the way the model gets it when it asks
-//! line-rachel hear <file>     prints the words in a WAV file (16 kHz, 16 bit, one channel)
-//! line-rachel say "<words>" [file]  her voice: writes a WAV file, and prints what the app itself hears in it
-//! line-rachel key <service>   reads a key from the input and keeps it in Windows' Credential Manager
-//! line-rachel check           says what is ready and what is missing
+//! talk-it-done-desktop                 runs the app
+//! talk-it-done-desktop do "<task>"     does one task and prints how it ended
+//! talk-it-done-desktop look            prints the window in front, the way the model gets it, after three seconds
+//! talk-it-done-desktop windows         prints the list of open windows, the way the model gets it when it asks
+//! talk-it-done-desktop hear <file>     prints the words in a WAV file (16 kHz, 16 bit, one channel)
+//! talk-it-done-desktop say "<words>" [file]  her voice: writes a WAV file, and prints what the app itself hears in it
+//! talk-it-done-desktop key <service>   reads a key from the input and keeps it in Windows' Credential Manager
+//! talk-it-done-desktop check           says what is ready and what is missing
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
 #[cfg(not(windows))]
 fn main() {
-    println!("Line Rachel runs on Windows.");
+    println!("Talk It Done Desktop runs on Windows.");
 }
 
 #[cfg(windows)]
 fn main() -> std::process::ExitCode {
     use line_core::screen::{place, Place};
-    use line_rachel::{app, models::Brain, settings::Settings, win};
     use std::process::ExitCode;
+    use talk_it_done_desktop::{app, models::Brain, settings::Settings, win};
     use windows::Win32::System::Console::{AttachConsole, ATTACH_PARENT_PROCESS};
     use windows::Win32::UI::HiDpi::{SetProcessDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2};
     use windows::Win32::UI::WindowsAndMessaging::{MessageBoxW, MB_ICONWARNING, MB_OK};
@@ -93,7 +93,7 @@ fn main() -> std::process::ExitCode {
 /// Her voice into a file, and what the ear of the app makes of it.
 #[cfg(windows)]
 fn voice(words: &str, file: Option<&String>) -> Result<String, String> {
-    use line_rachel::{settings::Settings, win::mic, win::voice::Voice};
+    use talk_it_done_desktop::{settings::Settings, win::mic, win::voice::Voice};
     let folder = Settings::load()?.voice_folder();
     let v = Voice::new(&folder)?;
     let t = std::time::Instant::now();
@@ -107,7 +107,7 @@ fn voice(words: &str, file: Option<&String>) -> Result<String, String> {
     let ms = t.elapsed().as_millis();
     if let Some(f) = file {
         let data: Vec<u8> = all.iter().flat_map(|x| (((x * 0.9).clamp(-1.0, 1.0) * 32767.0) as i16).to_le_bytes()).collect();
-        std::fs::write(f, line_rachel::win::sound::wav(v.rate, &data)).map_err(|e| e.to_string())?;
+        std::fs::write(f, talk_it_done_desktop::win::sound::wav(v.rate, &data)).map_err(|e| e.to_string())?;
     }
     let ear = mic::Ear::new(&folder)?;
     let mut h = ear.listen();
@@ -117,7 +117,7 @@ fn voice(words: &str, file: Option<&String>) -> Result<String, String> {
 
 #[cfg(windows)]
 fn hear(file: &str) -> Result<String, String> {
-    use line_rachel::{settings::Settings, win::mic};
+    use talk_it_done_desktop::{settings::Settings, win::mic};
     let b = std::fs::read(file).map_err(|e| e.to_string())?;
     let at = b.windows(4).position(|w| w == b"data").ok_or("not a WAV file")? + 8;
     let f: Vec<f32> = b.get(at..).unwrap_or_default().as_chunks::<2>().0.iter().map(|c| i16::from_le_bytes([c[0], c[1]]) as f32 / 32768.0).collect();

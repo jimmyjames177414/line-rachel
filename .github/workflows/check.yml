@@ -34,17 +34,17 @@ jobs:
       - run: cargo clippy --all-targets --features practice -- -D warnings
       - name: Tests on a real window
         env:
-          LINE_RACHEL_REAL: '1'
+          TALK_IT_DONE_REAL: '1'
         run: cargo test --features practice -- --test-threads=1 --nocapture
       - name: Beside a screen reader
         env:
-          LINE_RACHEL_REAL: '1'
+          TALK_IT_DONE_REAL: '1'
         run: |
           $f = "$env:RUNNER_TEMP/nvda-setup.exe"
           Invoke-WebRequest -Uri https://github.com/nvaccess/nvda/releases/download/release-2026.3.3/nvda_2026.3.3.exe -OutFile $f
           if ((Get-FileHash $f -Algorithm SHA256).Hash -ne '30825468ff67afa161c7be0ba28560faa5a93a16a99f7e374a0f966612aeeb8e') { throw 'NVDA is not the file it should be' }
           Start-Process $f -ArgumentList '--minimal', '--create-portable-silent', "--portable-path=$env:RUNNER_TEMP/nvda" -Wait
-          $env:LINE_RACHEL_NVDA = "$env:RUNNER_TEMP/nvda/nvda.exe"
+          $env:TALK_IT_DONE_NVDA = "$env:RUNNER_TEMP/nvda/nvda.exe"
           cargo test --features practice --test real_window screen_reader -- --nocapture
   app:
     name: The app itself
@@ -68,6 +68,6 @@ jobs:
         run: ./scripts/try-setup.ps1
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: line-rachel-setup
-          path: out/line-rachel-setup.exe
+          name: talk-it-done-desktop-setup
+          path: out/talk-it-done-desktop-setup.exe
           retention-days: 90

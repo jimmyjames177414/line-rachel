@@ -1,7 +1,7 @@
 //! touches: windows, keys, programs, files
 //! The stop. A program of its own, so that it works when the app hangs: Esc raises the stop signal at once. If the app is in
 //! the middle of sending keys and does not end that within 150 ms, it is closed. Then no key stays held down.
-//! Usage: line-rachel-stop <process id of the app> <token>. It ends when the app ends.
+//! Usage: talk-it-done-desktop-stop <process id of the app> <token>. It ends when the app ends.
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
 #[cfg(not(windows))]
@@ -14,9 +14,9 @@ fn main() {
 
 #[cfg(windows)]
 mod windows_main {
-    use line_rachel::win::{now_ms, stop::Signal, OURS};
     use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering::SeqCst};
     use std::sync::OnceLock;
+    use talk_it_done_desktop::win::{now_ms, stop::Signal, OURS};
     use windows::Win32::Foundation::{HANDLE, LPARAM, LRESULT, WAIT_OBJECT_0, WPARAM};
     use windows::Win32::System::Threading::{GetCurrentThreadId, OpenProcess, TerminateProcess, WaitForSingleObject, PROCESS_SYNCHRONIZE, PROCESS_TERMINATE};
     use windows::Win32::UI::Input::KeyboardAndMouse::*;
@@ -126,7 +126,7 @@ mod windows_main {
                 std::thread::sleep(std::time::Duration::from_millis(2));
             }
             let_go();
-            if let Ok(p) = std::env::var("LINE_RACHEL_STOP_LOG") {
+            if let Ok(p) = std::env::var("TALK_IT_DONE_STOP_LOG") {
                 let line = format!("{} {}\n", now_ms().saturating_sub(t0), if closed { "closed" } else { "stopped" });
                 use std::io::Write;
                 let _ = std::fs::OpenOptions::new().create(true).append(true).open(p).and_then(|mut f| f.write_all(line.as_bytes()));

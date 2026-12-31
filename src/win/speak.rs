@@ -159,10 +159,10 @@ impl Plain {
 #[cfg(test)]
 mod tests {
     use super::*;
-    /// Only with a voice pack and a speaker: LINE_RACHEL_VOICE is the folder of the pack. It makes no noise.
+    /// Only with a voice pack and a speaker: TALK_IT_DONE_VOICE is the folder of the pack. It makes no noise.
     #[test]
     fn she_is_quiet_at_once() {
-        let Ok(folder) = std::env::var("LINE_RACHEL_VOICE") else { return };
+        let Ok(folder) = std::env::var("TALK_IT_DONE_VOICE") else { return };
         let wait = |what: &str, ok: &dyn Fn() -> bool| {
             let from = Instant::now();
             while !ok() {
