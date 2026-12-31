@@ -90,7 +90,7 @@ end;
 
 function UpdateReadyMemo(Space, NewLine, MemoUserInfoInfo, MemoDirInfo, MemoTypeInfo, MemoComponentsInfo, MemoGroupInfo, MemoTasksInfo: String): String;
 begin
-  Result := MemoDirInfo + NewLine + NewLine + 'What she needs to hear and to speak is fetched from the internet: about 230 MB. It can take some minutes.';
+  Result := MemoDirInfo + NewLine + NewLine + 'What Line Rachel needs to hear and to speak is fetched from the internet: about 230 MB. It can take some minutes.';
 end;
 
 procedure CurStepChanged(CurStep: TSetupStep);

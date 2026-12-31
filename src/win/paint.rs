@@ -75,7 +75,7 @@ impl Line {
         let Ok(h) = CreateWindowExW(
             WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
             class.ptr(),
-            wide("Talk It Done Desktop").ptr(),
+            wide(super::APP).ptr(),
             WS_POPUP,
             0,
             0,

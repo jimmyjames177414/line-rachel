@@ -19,6 +19,9 @@ pub mod voice;
 use windows::core::PCWSTR;
 use windows::Win32::Foundation::{CloseHandle, HANDLE};
 
+/// The name of the app: in the Start menu and on its own windows.
+pub const APP: &str = "Talk It Done Desktop";
+
 /// Text for Windows: UTF-16 with a zero at the end.
 pub struct Wide(Vec<u16>);
 impl Wide {

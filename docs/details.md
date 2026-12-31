@@ -4,7 +4,7 @@ Back to the [README](../README.md).
 
 ## Update, remove, check
 
-To update, run a newer setup. It asks the running app to quit first.
+To update, run a newer setup. It asks the running app to quit first. Only version 0.3.0 has to go by hand: it was called Line Rachel, and you remove it under **Settings > Apps**.
 
 To remove it, use **Settings > Apps** in Windows. Your settings in `%APPDATA%\Talk It Done Desktop` and your keys stay. `talk-it-done-desktop key anthropic` with an empty line removes a key.
 

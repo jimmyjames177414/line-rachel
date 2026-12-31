@@ -70,7 +70,7 @@ pub fn ask() -> Option<String> {
         let k = dx as f32 / 96.0;
         let (w, h) = ((640.0 * k) as i32, (52.0 * k) as i32);
         let (x, y) = ((i.rcWork.left + i.rcWork.right - w) / 2, i.rcWork.bottom - h - (40.0 * k) as i32);
-        let win = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW, class.ptr(), wide("Talk It Done Desktop").ptr(), WS_POPUP | WS_BORDER, x, y, w, h, None, None, Some(module.into()), None).ok()?;
+        let win = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW, class.ptr(), wide(super::APP).ptr(), WS_POPUP | WS_BORDER, x, y, w, h, None, None, Some(module.into()), None).ok()?;
         label(win);
         let pad = (12.0 * k) as i32;
         let edit = CreateWindowExW(

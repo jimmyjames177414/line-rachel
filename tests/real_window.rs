@@ -8,7 +8,7 @@ use line_core::proof::Outcome;
 use line_core::screen::{place, Item, Role, Screen, Stands};
 use line_core::session::{Ending, Session};
 use line_core::step::Step;
-use line_core::world::Slip;
+use line_core::world::{Mood, Slip};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
@@ -16,7 +16,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 use talk_it_done_desktop::pc::Pc;
 use talk_it_done_desktop::settings::{Model, Settings};
-use talk_it_done_desktop::win::{eyes, eyes::Reader, hands::Hand, keys, stop::Stops, wide};
+use talk_it_done_desktop::win::{eyes, eyes::Reader, hands::Hand, keys, paint::Line, stop::Stops, wide, APP};
 use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
@@ -419,7 +419,7 @@ fn session(answers: Vec<&'static str>) -> (Session, Pc) {
     let stops = Arc::new(Stops::start().unwrap());
     stops.arm();
     let mouth = Arc::new(talk_it_done_desktop::win::speak::Mouth::new(home.clone()));
-    (Session::default(), Pc::new(&s, stops, talk_it_done_desktop::win::paint::Line::start(false), mouth))
+    (Session::default(), Pc::new(&s, stops, Line::start(false), mouth))
 }
 #[test]
 fn i3_undo_takes_the_text_back_and_nothing_else() {
@@ -609,6 +609,22 @@ fn i6_the_windows_behind_the_one_in_front() {
     assert!(eyes::read(&h.reader, &it.window).is_err() && eyes::windows(&h.reader, || false).iter().all(|o| o.window.id != id));
     let _ = front.kill();
     let _ = front.wait();
+}
+/// "Is a window called ... open?" is about his windows. The panel is there during every task and must not be the answer.
+#[test]
+fn i8_the_panel_is_no_answer() {
+    if !real() {
+        return;
+    }
+    let _p = Practice::open("beside-the-panel");
+    let line = Line::start(false);
+    line.show(Mood::Thinking, "Thinking", "");
+    let panel = || unsafe { FindWindowW(wide("TalkItDonePaint").ptr(), wide(APP).ptr()) }.is_ok_and(|h| unsafe { IsWindowVisible(h) }.as_bool());
+    wait_for("the panel", 10, panel);
+    let all = eyes::titles();
+    assert!(panel(), "it is still there after the look");
+    line.close();
+    assert!(all.iter().any(|t| t == "Practice") && !all.iter().any(|t| t == APP), "{all:?}");
 }
 /// A browser behind another window: which page it shows, and what stands there.
 #[test]
