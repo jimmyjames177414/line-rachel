@@ -7,7 +7,7 @@ use crate::gate::{eases, harmless, judge, leaves, other_tab, others_text, warnin
 use crate::prompt;
 use crate::proof::{earlier, on_screen, settle, upper, Check, Outcome, Reading, HIDDEN};
 use crate::reply::{self, Hint, Reply};
-use crate::screen::{host_of, may_be_seen, place, Item, Listed, Place, Screen, Window};
+use crate::screen::{host_of, may_be_seen, place, Item, Listed, Place, Role, Screen, Window};
 use crate::step::Step;
 use crate::words::plain;
 use crate::world::{folder_of, last_part, Answer, Crossing, Dark, Mood, Moved, Picture, Said, Slip, Viewer, World};
@@ -22,6 +22,8 @@ const YES_MS: u64 = 600_000;
 const POINT_MS: u32 = 350;
 /// So long a window gets to change after a press, before the AI hears that nothing did.
 const SLOW_MS: u32 = 700;
+/// So long she waits before she asks an AI again that had too much to do.
+const BUSY_MS: [u32; 2] = [8_000, 20_000];
 const PROOF_TRIES: usize = 10;
 const PROOF_WAIT_MS: u32 = 300;
 /// A question stays open this long. After that, what he says is a new task.
@@ -81,6 +83,14 @@ struct Trail {
     /// What he said yes to for a whole window, since he last said something.
     eased: Vec<(Rule, Spot)>,
     deeds: Vec<Deed>,
+    /// Tick boxes it pressed, and how they are since then.
+    turned: Vec<(String, bool)>,
+    /// The other controls it pressed.
+    pressed: Vec<String>,
+    /// Those it had pressed when the check was not so. Maybe they worked, and only the words are different.
+    doubted: Vec<String>,
+    /// The words that stood somewhere before the first step. They prove nothing.
+    old_words: Vec<String>,
     /// It brought a window to the front.
     brought: bool,
     /// The steps come from another program and not from the AI of this app.
@@ -536,6 +546,8 @@ impl Session {
         // Where the check was already read before anything was done there.
         let mut known: Vec<Spot> = vec![];
         let mut check: Option<(Check, Reading)> = None;
+        // Checks that were so when a later one took over. They have to be so in the end, too.
+        let mut passed: Vec<Check> = vec![];
         let mut acted = false;
         let mut bad = 0;
         let mut told_not_yet = false;
@@ -569,6 +581,9 @@ impl Session {
             };
             let kind = place(&screen.window);
             let here = Spot::of(&screen.window);
+            if !acted && !guest {
+                trail.old_words.extend(screen.items.iter().filter_map(shows));
+            }
             let shown = if kind == Place::Secret {
                 "SCREEN\n(in front is what is or may be a bank, a payment page or a password manager; it is not shown to you)\nEND".to_string()
             } else {
@@ -581,14 +596,25 @@ impl Session {
                 say_first += " Nothing on the list is different from before those steps. That can be right, such as after copying. If it isn't, don't give the same steps again: try another way, ask for a picture of window 0, or say that you cannot.";
             }
             trail.steps = None;
-            let answer = match ask(w, prompt::SYSTEM, talk, format!("{say_first}\n{shown}"), picture.take()) {
+            let answer = match ask_quietly(w, prompt::SYSTEM, talk, format!("{say_first}\n{shown}"), picture.take()) {
                 // It went away, or it wanted nothing more for a while.
                 Ok(a) if guest && a.is_empty() => {
                     w.show(Mood::Resting, "");
                     return Ending::Answered;
                 }
                 Ok(a) => a,
-                Err(e) => return e,
+                Err(Slip::Failed(e)) if acted => {
+                    // What was done is done. So the PC looks, although nobody is there to ask.
+                    if let Some((c, before)) = &check {
+                        let o = settle(c, before, &reading(w, c, guest, false), acted);
+                        if o == Outcome::Done {
+                            let o = still(w, c, &passed, o);
+                            return conclude(w, c, o, None);
+                        }
+                    }
+                    return broke(w, &format!("{e}. Some steps were done, so look whether it worked"));
+                }
+                Err(e) => return slipped(w, e),
             };
             trail.wished = w.now();
             let reply = match reply::read(&answer) {
@@ -699,6 +725,20 @@ impl Session {
                     continue;
                 }
                 Reply::Finished => last = true,
+                Reply::Shown(n) => {
+                    let new = screen.item(n).filter(|i| told_not_yet && i.role != Role::Field).and_then(shows).filter(|t| !trail.old_words.contains(t));
+                    let Some(shown) = new.map(|text| Check::TextShown { text }).filter(|c| !c.too_weak()) else {
+                        bad += 1;
+                        if bad >= most_bad {
+                            return broke(w, "the AI kept giving answers I can't use");
+                        }
+                        say_first = "That shows nothing: it must be a text that wasn't there before your first step, and only after the PC said that the check is not so.".into();
+                        continue;
+                    };
+                    w.note("check", "shown");
+                    check = Some((shown, Reading::No));
+                    last = true;
+                }
                 Reply::Steps { check: c, steps, last: l } => {
                     // For another program a new check is a new job, and how things are now is what it begins with.
                     let new = |old: &Check| guest && c.as_ref().is_some_and(|c| c != old && !matches!(c, Check::CannotTell { .. }));
@@ -719,7 +759,20 @@ impl Session {
                             say_first = "Nothing was done: give a check with your first steps.".into();
                             continue;
                         }
-                        // The first check stays, whatever comes later.
+                        // A later one is no way out of the first. But "the name is there" may be so already, and "saved" comes last.
+                        (false, Some(c)) if acted && !guest && !matches!(c, Check::CannotTell { .. }) => {
+                            if let Some((old, before)) = check.take() {
+                                let better = c != old && reading(w, &old, guest, false) == Reading::Yes && reading(w, &c, guest, true) == Reading::No;
+                                check = Some(if better {
+                                    w.note("check", "later");
+                                    passed.push(old);
+                                    known = vec![here.clone()];
+                                    (c, Reading::No)
+                                } else {
+                                    (old, before)
+                                });
+                            }
+                        }
                         (false, _) => {}
                     }
                     // The same steps on the same screen for the third time: it goes in circles.
@@ -776,10 +829,16 @@ impl Session {
                 }
                 if after == Reading::No && !told_not_yet {
                     told_not_yet = true;
-                    say_first = format!("Not done yet: the PC looked, and {} is not so. Go on, or say why you can't.", c.words());
+                    say_first = format!("Not done yet: the PC looked, and {} is not so. ", c.words());
+                    if !guest && matches!(c, Check::TextShown { .. } | Check::PageIs { .. } | Check::WindowOpen { .. }) {
+                        trail.doubted = trail.pressed.clone();
+                        say_first += "Read the list first. If it is done and only came in other words than you expected, give {\"shown\":n}, the number on the list that shows it, and don't do it a second time. ";
+                    }
+                    say_first += "If it isn't done, go on, or say why you can't.";
                     continue;
                 }
-                return conclude(w, c, settle(c, before, &after, acted), answer);
+                let o = still(w, c, &passed, settle(c, before, &after, acted));
+                return conclude(w, c, o, answer);
             }
         }
         broke(w, "it took too many steps")
@@ -927,6 +986,23 @@ impl Session {
                     },
                 },
             };
+            // A second press takes the first one back. The AI hears that once, and then it may.
+            let tick = item.as_ref().filter(|i| i.role == Role::Tick && matches!(step, Step::Press { .. })).and_then(|i| Some((i.key.clone(), i.on?)));
+            if let Some(k) = tick.as_ref().and_then(|t| trail.turned.iter().position(|o| o == t)) {
+                let (_, on) = trail.turned.swap_remove(k);
+                return Did::Tell(format!(
+                    "it is {} by your own press, and another press takes that back. Give it again only when the person wants that",
+                    if on { "ticked already" } else { "no longer ticked" }
+                ));
+            }
+            // The same with a button that seems to have done its work: another press may put a second one into the basket.
+            let button = item.as_ref().filter(|i| i.role != Role::Tick && matches!(step, Step::Press { .. })).map(|i| i.key.clone());
+            if let Some(k) = trail.doubted.iter().position(|d| Some(d) == button.as_ref()) {
+                if now.items.iter().filter_map(shows).any(|t| !trail.old_words.contains(&t)) {
+                    trail.doubted.swap_remove(k);
+                    return Did::Tell("you pressed it already, and the window shows something new since then. Another press may do it twice. If it is done, give {\"shown\":n}. Press again only when the list shows that it did not work".into());
+                }
+            }
             let step = renumber(step, item.as_ref());
             let what = describe(&step, item.as_ref(), &now);
             let at = item.as_ref().map(|i| i.area);
@@ -987,6 +1063,10 @@ impl Session {
             };
             w.let_go();
             w.note("step", kind(&step));
+            if r.is_ok() {
+                trail.turned.extend(tick.map(|(key, on)| (key, !on)));
+                trail.pressed.extend(button);
+            }
             if let Some(o) = other.filter(|_| r.is_ok()) {
                 trail.brought = true;
                 trail.goes_to(o);
@@ -1067,16 +1147,48 @@ fn take_picture(w: &mut dyn Viewer, of: &Window) -> Result<(Screen, Picture), St
 /// Adds the newest list to the talk and asks. Old lists have wrong numbers and cost time, so they go. A picture is gone
 /// after one question.
 fn ask(w: &mut dyn Viewer, system: &str, talk: &mut Vec<Said>, text: String, picture: Option<Picture>) -> Result<String, Ending> {
+    ask_quietly(w, system, talk, text, picture).map_err(|e| slipped(w, e))
+}
+/// The same, without a word to him when it goes wrong.
+fn ask_quietly(w: &mut dyn Viewer, system: &str, talk: &mut Vec<Said>, text: String, picture: Option<Picture>) -> Result<String, Slip> {
     forget(talk, "SCREEN\n", "(an older screen)");
     talk.push(Said { picture, ..Said::new(false, text) });
-    let answer = w.ask(system, talk);
+    let mut answer = w.ask(system, talk);
+    for ms in BUSY_MS {
+        if w.stopped() || !answer.as_ref().is_err_and(|e| busy(e)) {
+            break;
+        }
+        w.note("busy", "");
+        w.show(Mood::Thinking, "The AI has too much to do right now. I ask again in a moment");
+        w.wait(ms);
+        if !w.stopped() {
+            answer = w.ask(system, talk);
+        }
+    }
     talk.iter_mut().for_each(|s| s.picture = None);
     if w.stopped() {
-        return Err(stopped(w));
+        return Err(Slip::Stopped);
     }
-    let answer = answer.map_err(|e| broke(w, &format!("the AI did not answer: {e}")))?;
+    let answer = answer.map_err(|e| Slip::Failed(if busy(&e) { "the AI has too much to do right now. Try again in a minute".into() } else { format!("the AI did not answer: {e}") }))?;
     talk.push(Said::new(true, answer.clone()));
     Ok(answer)
+}
+/// Too many questions in a short time, by the words of the services. It passes by itself.
+fn busy(e: &str) -> bool {
+    let e = e.to_lowercase();
+    ["429", "too many requests", "overloaded"].iter().any(|w| e.contains(w))
+}
+/// What the AI can point to as proof: the words of a control, as it got them.
+fn shows(i: &Item) -> Option<String> {
+    let t = Some(i.name.trim()).filter(|t| !t.is_empty()).or(i.value.as_deref().map(str::trim))?;
+    (!i.password && t.chars().any(char::is_alphanumeric)).then(|| t.to_string())
+}
+/// Done counts only when what was so on the way is still so.
+fn still(w: &mut dyn Viewer, c: &Check, passed: &[Check], o: Outcome) -> Outcome {
+    match passed.iter().find(|p| o == Outcome::Done && w.read(p) != Reading::Yes) {
+        Some(p) => Outcome::Unsure(format!("{} is so, but {} isn't any more", c.words(), p.words())),
+        None => o,
+    }
 }
 
 /// The box around all of these: x, y, width, height.

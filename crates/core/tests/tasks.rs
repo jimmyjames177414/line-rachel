@@ -3,7 +3,7 @@ mod common;
 use common::*;
 use line_core::gate::Rule;
 use line_core::proof::{Check, Outcome};
-use line_core::screen::{Role, Screen, Window};
+use line_core::screen::{Item, Role, Screen, Window};
 use line_core::session::{Ending, Session};
 use line_core::world::{Dark, Mood};
 
@@ -82,6 +82,114 @@ fn an_answer_after_steps_is_no_way_around_the_check() {
     let mut pc = Pc::new(letter(), &[&step, r#"{"answer":"It has five letters."}"#]);
     assert_eq!(run(&mut pc, "write hello and tell me how long it is"), Ending::Checked(Outcome::Done));
     assert!(pc.said[0].starts_with("It has five letters. Done at ") && pc.said[0].contains("I checked"), "{:?}", pc.said);
+}
+/// The letter with a tick box in it.
+fn form() -> Screen {
+    let mut s = letter();
+    s.items.push(Item { on: Some(false), ..item(6, Role::Tick, "Keep a copy") });
+    s
+}
+const WRITE: &str = r#"{"check":{"kind":"field_holds","name":"","text":"hello"},"steps":[{"do":"type","n":1,"text":"hello"}]}"#;
+const SAVED: &str = r#"{"check":{"kind":"text_shown","text":"Saved"},"steps":[{"do":"press","n":2}],"last":true}"#;
+#[test]
+fn a_better_check_takes_over_and_the_first_has_to_hold_all_the_same() {
+    let mut pc = Pc::new(letter(), &[WRITE, SAVED]);
+    assert_eq!(run(&mut pc, "write hello and save it"), Ending::Checked(Outcome::Done));
+    assert!(pc.said[0].contains("it shows \"Saved\""), "{:?}", pc.said);
+
+    // The text goes away again between the two.
+    let mut pc = Pc::new(letter(), &[WRITE, SAVED]);
+    let mut looks = 0;
+    pc.on_look = Some(Box::new(move |p| {
+        looks += p.did.len();
+        if p.did.len() == 1 && looks == 2 {
+            p.field(0).clear();
+        }
+    }));
+    let end = run(&mut pc, "write hello and save it");
+    assert!(matches!(&end, Ending::Checked(Outcome::Unsure(why)) if why.contains("isn't any more")), "{end:?}");
+
+    // While the first isn't so, a later one is no way out.
+    let mut pc = Pc::new(letter(), &[&WRITE.replace("\"hello\"}]", "\"help\"}]"), SAVED, r#"{"finished":true}"#]);
+    assert!(matches!(run(&mut pc, "write hello and save it"), Ending::Checked(Outcome::NotDone(_))));
+    // And one that is so already proves nothing, so the first one stays.
+    let weak = r#"{"check":{"kind":"text_shown","text":"Löschen"},"steps":[{"do":"press","n":2}],"last":true}"#;
+    let mut pc = Pc::new(letter(), &[WRITE, weak]);
+    assert_eq!(run(&mut pc, "write hello and save it"), Ending::Checked(Outcome::Done));
+    assert!(pc.said[0].contains("it holds \"hello\""), "{:?}", pc.said);
+}
+#[test]
+fn what_came_in_other_words_can_be_shown() {
+    let save = SAVED.replace("Saved", "File stored");
+    // 90 is the text "Saved", which came after the press.
+    let mut pc = Pc::new(letter(), &[&save, r#"{"shown":90}"#]);
+    assert_eq!(run(&mut pc, "save it"), Ending::Checked(Outcome::Done));
+    assert!(pc.sent[1].contains("other words") && pc.said[0].contains("it shows \"Saved\""), "{:?}", pc.said);
+
+    // Not what was there before, and not the text it typed itself.
+    let write = r#"{"check":{"kind":"text_shown","text":"File stored"},"steps":[{"do":"type","n":1,"text":"hello"}],"last":true}"#;
+    for (first, shown) in [(save.as_str(), 4), (write, 1), (write, 77)] {
+        let shown = format!(r#"{{"shown":{shown}}}"#);
+        let mut pc = Pc::new(letter(), &[first, &shown, r#"{"finished":true}"#]);
+        assert!(matches!(run(&mut pc, "save it"), Ending::Checked(Outcome::NotDone(_))), "{shown}");
+        assert!(pc.sent[2].contains("That shows nothing"));
+    }
+    // And not before the PC said no.
+    let mut pc = Pc::new(letter(), &[&save.replace(r#","last":true"#, ""), r#"{"shown":90}"#, r#"{"cannot":"No."}"#]);
+    assert_eq!(run(&mut pc, "save it"), Ending::CannotDo);
+}
+#[test]
+fn a_button_that_did_its_work_is_not_pressed_twice_by_mistake() {
+    let save = SAVED.replace("Saved", "File stored");
+    let mut pc = Pc::new(letter(), &[&save, &save, r#"{"shown":90}"#]);
+    assert_eq!(run(&mut pc, "save it"), Ending::Checked(Outcome::Done));
+    assert_eq!(pc.did, ["press Save"]);
+    assert!(pc.sent[1].contains("don't do it a second time") && pc.sent[2].contains("pressed it already"), "{:?}", pc.sent);
+    // When it means it, it may.
+    let mut pc = Pc::new(letter(), &[&save, &save, &save, r#"{"finished":true}"#]);
+    assert!(matches!(run(&mut pc, "save it twice"), Ending::Checked(Outcome::NotDone(_))));
+    assert_eq!(pc.did.len(), 2);
+    // And when nothing came of the first press, there is no reason to doubt.
+    let mut pc = Pc::new(letter(), &[&save, &save, r#"{"finished":true}"#]);
+    pc.limp = true;
+    assert!(matches!(run(&mut pc, "save it"), Ending::Checked(Outcome::NotDone(_))));
+    assert_eq!(pc.did.len(), 2);
+}
+#[test]
+fn a_tick_is_not_taken_back_by_mistake() {
+    let tick = |last: bool| format!(r#"{{"check":{{"kind":"switch_is","name":"Keep a copy","on":true}},"steps":[{{"do":"press","n":6}}],"last":{last}}}"#);
+    let mut pc = Pc::new(form(), &[&tick(false), &tick(false), r#"{"finished":true}"#]);
+    assert_eq!(run(&mut pc, "keep a copy"), Ending::Checked(Outcome::Done));
+    assert_eq!(pc.did, ["press Keep a copy"]);
+    assert!(pc.sent[0].contains("\"Keep a copy\" not ticked") && pc.sent[1].contains("\"Keep a copy\" ticked") && pc.sent[2].contains("ticked already"), "{:?}", pc.sent);
+    // When it means it, it may.
+    let mut pc = Pc::new(form(), &[&tick(false), &tick(false), &tick(false), r#"{"cannot":"No."}"#]);
+    assert_eq!(run(&mut pc, "keep a copy, or rather not"), Ending::CannotDo);
+    assert_eq!(pc.did.len(), 2);
+}
+#[test]
+fn an_ai_that_has_too_much_to_do_is_asked_again() {
+    let busy = || Err("Codex says: exceeded retry limit, last status: 429 Too Many Requests".to_string());
+    let mut pc = Pc::new(letter(), &[HELLO]);
+    pc.model.push_front(busy());
+    assert_eq!(run(&mut pc, "write hello"), Ending::Checked(Outcome::Done));
+    assert!(pc.shown.iter().any(|s| s.contains("too much to do")) && pc.now > 8000);
+
+    let mut pc = Pc::new(letter(), &[]);
+    pc.model.extend([busy(), busy(), busy()]);
+    assert!(matches!(run(&mut pc, "write hello"), Ending::Broke(_)));
+    assert!(pc.sent.len() == 3 && pc.said == ["That did not work: the AI has too much to do right now. Try again in a minute."], "{:?}", pc.said);
+
+    // Anything else is no reason to wait.
+    let mut pc = Pc::new(letter(), &[]);
+    assert!(matches!(run(&mut pc, "write hello"), Ending::Broke(_)) && pc.sent.len() == 1);
+
+    // When it is lost after the steps, the PC looks by itself.
+    let mut pc = Pc::new(letter(), &[WRITE]);
+    assert_eq!(run(&mut pc, "write hello"), Ending::Checked(Outcome::Done));
+    let mut pc = Pc::new(letter(), &[WRITE]);
+    pc.limp = true;
+    assert!(matches!(run(&mut pc, "write hello"), Ending::Broke(_)) && pc.said[0].contains("look whether it worked"), "{:?}", pc.said);
 }
 #[test]
 fn what_cannot_be_read_is_unsure() {
