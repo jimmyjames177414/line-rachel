@@ -532,6 +532,8 @@ impl Session {
         let mut bad = 0;
         let mut told_not_yet = false;
         let mut seen: Vec<String> = vec![];
+        // What the AI saw when it gave its last steps, if they were all done.
+        let mut stood: Option<String> = None;
         // The newest list of windows the AI got. Its numbers belong to this list.
         let mut open: Vec<Listed> = vec![];
         // What the panel says while the AI thinks.
@@ -558,6 +560,11 @@ impl Session {
                 trail.reads(&screen);
                 prompt::screen(&screen)
             };
+            // Without this it takes "done" for "it worked", or tries the same again.
+            if stood.take().is_some_and(|s| s == shown) {
+                w.note("no-change", "");
+                say_first += " Nothing on the list is different from before those steps. Don't give the same steps again: try another way, ask for a picture of window 0, or say that you cannot.";
+            }
             trail.steps = None;
             let answer = match ask(w, prompt::SYSTEM, talk, format!("{say_first}\n{shown}"), picture.take()) {
                 // It went away, or it wanted nothing more for a while.
@@ -700,6 +707,7 @@ impl Session {
                     }
                     // The same steps on the same screen for the third time: it goes in circles.
                     if circles(&mut seen, format!("{:?}|{}", steps, shown.len())) {
+                        w.note("circles", "");
                         return broke(w, "I was going in circles");
                     }
                     say_first = "Those steps were done. This is the window now.".into();
@@ -731,6 +739,8 @@ impl Session {
                         last = l;
                         trail.steps = Some((k + 1, steps.len()));
                     }
+                    let all_done = trail.steps == Some((steps.len(), steps.len()));
+                    stood = (all_done && steps.iter().any(Step::acts)).then(|| shown.clone());
                 }
             }
 

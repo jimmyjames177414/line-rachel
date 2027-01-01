@@ -198,6 +198,20 @@ fn it_gives_up_instead_of_going_in_circles() {
     assert_eq!(run(&mut pc, "find it"), Ending::Broke("I was going in circles".into()));
 }
 #[test]
+fn it_is_told_when_its_steps_changed_nothing() {
+    const NOTHING: &str = "Nothing on the list is different";
+    let press = r#"{"check":{"kind":"text_shown","text":"Opened"},"steps":[{"do":"press","n":2}]}"#;
+    let mut pc = Pc::new(letter(), &[press, r#"{"cannot":"That button does nothing."}"#]);
+    pc.limp = true;
+    assert_eq!(run(&mut pc, "open it"), Ending::CannotDo);
+    assert!(pc.sent[1].contains(NOTHING), "{}", pc.sent[1]);
+    // Typing changes the list, so nothing of that is said.
+    let write = r#"{"check":{"kind":"text_shown","text":"Opened"},"steps":[{"do":"type","n":1,"text":"hello"}]}"#;
+    let mut pc = Pc::new(letter(), &[write, r#"{"cannot":"No."}"#]);
+    assert_eq!(run(&mut pc, "write hello"), Ending::CannotDo);
+    assert!(!pc.sent[1].contains(NOTHING), "{}", pc.sent[1]);
+}
+#[test]
 fn the_diary_holds_no_words_from_the_screen_or_the_task() {
     let mut pc = Pc::new(letter(), &[HELLO]);
     run(&mut pc, "write hello");
