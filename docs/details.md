@@ -6,7 +6,7 @@ Back to the [README](../README.md).
 
 To update, run a newer setup. It asks the running app to quit first, and it fetches only the parts of her hearing and her voice that are new.
 
-**Tell me about new versions** in the menu of the icon by the clock makes her ask GitHub once a day which version is the newest. GitHub sees the address of your internet connection and the name of the app, as when you open its page, and nothing else. When there is one, she says so, and the menu begins with **Get version ...**, which opens the page. She never fetches or installs anything by herself.
+**Tell me about new versions** in the menu of the icon by the clock makes her ask GitHub which version is the newest, when she starts and then once a day. GitHub sees the address of your internet connection and the name of the app, as when you open its page, and nothing else. When there is one, she says so, and the menu begins with **Get version ...**, which opens the page. She never fetches or installs anything by herself.
 
 Only version 0.3.0 has to go by hand: it was called Line Rachel, and you remove it under **Settings > Apps**.
 
@@ -95,8 +95,9 @@ Switch it on with **Raise a hand to talk (camera)** in the menu of the icon by t
 Switch it on with **Listen for "Hey Rachel" (microphone)** in the menu of the icon by the clock. Then say "Hey Rachel" and what you want, in one go or with a pause of up to six seconds. Two notes say that she listens. When you have said nothing new for a second and a half, she does it. F9 takes over at any moment.
 
 - **Two listeners:** a small model knows only these two words and listens all the time. It needs about a fiftieth of one core. When it believes that it heard them, the part that turns speech into text looks at the last two and a half seconds, and without her name in there nothing happens.
-- **The sound stays in memory,** two and a half seconds of it, and goes nowhere. Only the text of what you said after her name goes to the AI, as with F9.
+- **The sound stays in memory,** two and a half seconds of it while she waits for her name, and goes nowhere. While you type to her, nothing is kept. Only the text of what you said after her name goes to the AI, as with F9.
 - **While another program uses the microphone** she doesn't listen: you may be in a call. A program that always records goes into `"no_call"`, as with a raised hand.
+- **When the sound breaks off** in the middle, such as when a headset is pulled out, she does nothing with what she heard.
 - **She doesn't hear herself.** While she talks she doesn't listen for her name.
 - It never says yes to a question, never stops a task, and does nothing while one is at work. When the PC is locked, the microphone is off.
 - After half a minute without a pause she gives up and does nothing. A television may be on.

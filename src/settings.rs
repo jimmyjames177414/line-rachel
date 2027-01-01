@@ -15,7 +15,7 @@ pub struct Settings {
     /// "Hey Rachel" does what holding the talk key does, until he stops talking. The microphone is open all the time then. Its
     /// sound is listened to on this PC and then forgotten. It never says yes.
     pub hey_rachel: bool,
-    /// Once a day she asks GitHub if there is a newer version, and says so. She fetches nothing.
+    /// At the start, and then once a day, she asks GitHub if there is a newer version, and says so. She fetches nothing.
     pub new_versions: bool,
     /// A part of the camera's name. Empty: one that is plugged in, and else the one in the PC.
     pub camera: String,

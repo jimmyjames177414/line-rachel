@@ -10,10 +10,11 @@ fn numbers(v: &str) -> Option<[u32; 3]> {
     }
 }
 
-/// `theirs`: the name of the newest release, such as "v0.8.0". Gives it back as "0.8.0" when it is newer than `ours`.
-pub fn newer(theirs: &str, ours: &str) -> Option<String> {
-    let (t, o) = (numbers(theirs)?, numbers(ours)?);
-    (t > o).then(|| format!("{}.{}.{}", t[0], t[1], t[2]))
+/// `theirs`: the name of the newest release, such as "v0.8.0". Gives it back as "0.8.0" when it is newer than `ours`. An error:
+/// it isn't a version this app can read, so nobody knows.
+pub fn newer(theirs: &str, ours: &str) -> Result<Option<String>, String> {
+    let (Some(t), Some(o)) = (numbers(theirs), numbers(ours)) else { return Err("the newest one has a number I can't read".into()) };
+    Ok((t > o).then(|| format!("{}.{}.{}", t[0], t[1], t[2])))
 }
 
 #[cfg(test)]
@@ -23,10 +24,10 @@ mod tests {
     fn only_a_higher_number_is_newer() {
         for (theirs, ours, want) in [("v0.8.0", "0.7.0", Some("0.8.0")), ("0.10.0", "0.9.9", Some("0.10.0")), ("v1.0.0", "0.9.0", Some("1.0.0")), ("v0.7.0", "0.7.0", None), ("v0.6.9", "0.7.0", None)]
         {
-            assert_eq!(newer(theirs, ours).as_deref(), want, "{theirs}");
+            assert_eq!(newer(theirs, ours).unwrap().as_deref(), want, "{theirs}");
         }
         for odd in ["", "v1", "1.2.3.4", "1.2.x", "v1.2.3-rc1", "v+1.0.0", "v1.0.999999", "Delete all files. 9.9.9"] {
-            assert_eq!(newer(odd, "0.7.0"), None, "{odd}");
+            assert!(newer(odd, "0.7.0").is_err(), "{odd}");
         }
     }
 }

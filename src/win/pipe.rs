@@ -45,7 +45,10 @@ impl Pipe {
     }
     pub fn write(&self, line: &str) {
         // Windows waits without an end for room in the pipe. A second thread breaks that off.
-        let Ok(me) = (unsafe { OpenThread(THREAD_TERMINATE, false, GetCurrentThreadId()) }).map(Owned) else { return };
+        let Ok(me) = (unsafe { OpenThread(THREAD_TERMINATE, false, GetCurrentThreadId()) }).map(Owned) else {
+            self.1.store(true, SeqCst);
+            return;
+        };
         let (tell, told) = channel::<()>();
         std::thread::scope(|s| {
             s.spawn(move || loop {
@@ -300,10 +303,10 @@ mod tests {
         // Who reads slowly gets everything.
         let (mut got, from) = (0, Instant::now());
         while got < 4 * ROOM as usize {
-            std::thread::sleep(Duration::from_millis(50));
+            std::thread::sleep(Duration::from_millis(250));
             got += p.read().expect("it was sent away").len();
         }
-        assert!(from.elapsed() > Duration::from_millis(150));
+        assert!(from.elapsed() > Duration::from_millis(READS_MS), "all of it together takes longer than one piece may");
         drop(all);
     }
     #[test]

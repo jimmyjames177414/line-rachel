@@ -102,8 +102,8 @@ unsafe fn talk(how: &str, url: &str, heads: &str, body: &str, seconds: i32) -> R
     let t = String::from_utf8_lossy(&out).to_string();
     match code {
         200..=299 => Ok(t),
-        401 | 403 => Err("the service did not accept the key".into()),
-        404 => Err("the service doesn't know that address or model".into()),
+        401 | 403 if how == "POST" => Err("the service did not accept the key".into()),
+        404 if how == "POST" => Err("the service doesn't know that address or model".into()),
         429 => Err("the service says the limit is reached".into()),
         500..=599 => Err(format!("the service has a problem of its own ({code})")),
         _ => Err(format!("the service answered with error {code}")),
