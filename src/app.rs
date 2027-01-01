@@ -1,7 +1,10 @@
 //! touches: programs
 //! The app while it runs: the talk key, the microphone, one task at a time.
-use crate::pc::{Pc, ASKING, THINKING};
+use crate::lookout::{Lookout, Seen};
+use crate::pc::{first_up, Pc, ASKING, FAR, THINKING};
 use crate::settings::{self, Settings};
+use crate::win::camera;
+use crate::win::door::{say_state, Desk, Door, Reply};
 use crate::win::keys::{self, Talk};
 use crate::win::mic::{self, Ear};
 use crate::win::paint::Line;
@@ -10,11 +13,14 @@ use crate::win::speak::{talking, Mouth};
 use crate::win::stop::Stops;
 use crate::win::tray::{only_copy, Pick, Tray};
 use crate::win::{now_ms, typebox};
+use line_core::commands::wants_to_be_shown;
+use line_core::echo::State;
+use line_core::raise::{Hand, LONGEST_MS};
 use line_core::session::{Ending, Session};
 use line_core::world::{Human, Mood};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::SeqCst};
-use std::sync::mpsc::channel;
-use std::sync::{Arc, OnceLock};
+use std::sync::mpsc::{channel, Sender, TryRecvError};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
@@ -28,13 +34,25 @@ struct Tickets {
     /// Tasks with a number up to this one are off.
     off: AtomicU64,
     ended: AtomicU64,
+    /// The last one that came from another room.
+    far: AtomicU64,
 }
 impl Tickets {
     fn next(&self) -> u64 {
         self.given.fetch_add(1, SeqCst) + 1
     }
+    fn next_far(&self) -> u64 {
+        let n = self.next();
+        self.far.store(n, SeqCst);
+        n
+    }
+    /// What runs or waits came from another room.
+    fn is_far(&self) -> bool {
+        self.busy() && self.far.load(SeqCst) == self.given.load(SeqCst)
+    }
     fn drop_all(&self) {
-        self.off.store(self.given.load(SeqCst), SeqCst);
+        // Two may do this at once. The number never goes back.
+        self.off.fetch_max(self.given.load(SeqCst), SeqCst);
     }
     fn alive(&self, n: u64) -> bool {
         n > self.off.load(SeqCst)
@@ -47,11 +65,131 @@ impl Tickets {
     }
 }
 
+/// What he said or typed, or what came from another room. Then the answers go back there.
+type Task = (u64, String, Option<Reply>);
+
+/// He is using the app right now without a task: the microphone or the box to type in is open.
+static IN_USE: AtomicBool = AtomicBool::new(false);
+
+/// Somebody in another room, handed to the loop that gives out all tasks. Whoever sets `taken` first has it: that loop, or the
+/// one who waited in vain for it.
+struct Knock {
+    text: String,
+    to: Reply,
+    taken: Arc<AtomicBool>,
+}
+struct Room {
+    tickets: Arc<Tickets>,
+    stops: Arc<Stops>,
+    knocks: Mutex<Sender<Knock>>,
+}
+/// So long the loop may be held up. After that it counts as busy.
+const KNOCK_MS: u64 = 2000;
+/// Is there room for somebody from another room? In this order: a shut door says nothing about the PC.
+fn may_come(open: bool, locked: bool, busy: bool) -> State {
+    match (open, locked, busy) {
+        (false, ..) => State::Off,
+        (_, true, _) => State::Locked,
+        (.., true) => State::Busy,
+        _ => State::Ready,
+    }
+}
+/// When Windows doesn't tell, it counts as locked: nobody from another room should do anything then.
+fn locked() -> bool {
+    camera::locked() != Some(false)
+}
+fn halt(tickets: &Tickets, stops: &Stops) {
+    if tickets.busy() {
+        tickets.drop_all();
+        stops.stop_now();
+    }
+}
+impl Desk for Room {
+    fn state(&self) -> State {
+        may_come(true, locked(), self.tickets.busy() || IN_USE.load(SeqCst))
+    }
+    fn stop(&self) -> State {
+        if !self.tickets.busy() {
+            return State::Ready;
+        }
+        if !self.tickets.is_far() {
+            return State::Busy;
+        }
+        halt(&self.tickets, &self.stops);
+        State::Stopped
+    }
+    fn task(&self, text: String, to: Reply) -> bool {
+        let taken = Arc::new(AtomicBool::new(false));
+        let sent = self.knocks.lock().is_ok_and(|k| k.send(Knock { text, to, taken: taken.clone() }).is_ok());
+        let end = now_ms() + KNOCK_MS;
+        while sent && now_ms() < end {
+            if taken.load(SeqCst) {
+                return true;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        taken.swap(true, SeqCst)
+    }
+}
+
+/// One task for another room. Nobody there sees the screen.
+fn far(session: &mut Session, pc: &mut Pc, task: &str, to: Reply) -> Ending {
+    if wants_to_be_shown(task) {
+        to.send(State::Failed, "I can only show that at the PC.");
+        return Ending::CannotDo;
+    }
+    pc.answer_to(Some(to.clone()));
+    let end = session.run(pc, task);
+    match &end {
+        Ending::Stopped if locked() => to.send(State::Locked, "The PC was locked, so I stopped."),
+        Ending::Stopped => to.send(State::Stopped, "Stopped."),
+        Ending::Shown => to.send(State::Answered, "I showed it on the screen of the PC."),
+        _ => to.send(State::of(&end), pc.said()),
+    }
+    pc.answer_to(None);
+    end
+}
+
+/// What opened the microphone.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum By {
+    Key,
+    Hand,
+}
+#[derive(Debug, PartialEq, Eq)]
+enum Act {
+    Listen,
+    /// He is done: do what he said.
+    Finish,
+    /// Stop listening, and do nothing with what was heard. Why.
+    Forget(String),
+    /// Another program has the microphone. He may be talking to somebody else.
+    Leave(String),
+    Nothing,
+}
+const STALE_MS: u64 = 1000;
+/// The one who watches the camera ends this after a minute. When that fails, it ends here.
+const HAND_MS: u64 = LONGEST_MS + 5000;
+/// What a hand in front of the camera changes. While a task is at work it changes nothing, and so never stops one or answers
+/// its question: that takes the key.
+fn by_hand(e: &Seen, now: u64, open: Option<By>, busy: bool, taken: impl FnOnce() -> Option<String>) -> Act {
+    match e {
+        // One from a while ago, when he was typing into the box, would stop the task he gave there.
+        Seen::Hand(Hand::Up, at) if now.saturating_sub(*at) > STALE_MS => Act::Nothing,
+        Seen::Hand(Hand::Up, _) if open.is_none() && !busy => taken().map(Act::Leave).unwrap_or(Act::Listen),
+        // A call may have begun while the hand was up.
+        Seen::Hand(Hand::Down, _) if open == Some(By::Hand) => taken().map(|p| Act::Forget(format!("{p} is using the microphone, too."))).unwrap_or(Act::Finish),
+        Seen::Hand(Hand::TooLong, _) if open == Some(By::Hand) => Act::Forget("Your hand was up for a minute, so I stopped listening.".into()),
+        Seen::Lost if open == Some(By::Hand) => Act::Forget("The camera is off, so I stopped listening.".into()),
+        _ => Act::Nothing,
+    }
+}
+
 /// The switch that ends the recording, and the thread that brings the words.
 type Hearing = (Arc<AtomicBool>, JoinHandle<Result<String, String>>);
 type Ears = Arc<OnceLock<Result<Ear, String>>>;
 
-fn listen(ears: Ears, line: Line, on: Arc<AtomicBool>) -> JoinHandle<Result<String, String>> {
+fn listen(ears: Ears, line: Line, on: Arc<AtomicBool>, hint: &'static str) -> JoinHandle<Result<String, String>> {
     std::thread::spawn(move || {
         let ear = match ears.wait() {
             Ok(e) => e,
@@ -65,7 +203,7 @@ fn listen(ears: Ears, line: Line, on: Arc<AtomicBool>) -> JoinHandle<Result<Stri
                 h.sound(f);
                 let now = h.words();
                 if now != last {
-                    line.show(Mood::Listening, &now, "");
+                    line.show(Mood::Listening, &now, hint);
                     last = now;
                 }
             },
@@ -113,25 +251,37 @@ pub fn run() -> Result<(), String> {
     let (talk_tx, talk) = channel();
     keys::watch(key, talk_tx)?;
     let (pick_tx, picks) = channel();
-    let _tray = Tray::start(format!("Talk It Done Desktop: hold {} to talk, tap it to type", s.talk_key), pick_tx);
-
+    let tip = |camera: bool| format!("Talk It Done Desktop: hold {} to talk, tap it to type{}", s.talk_key, if camera { ". The camera is on" } else { "" });
+    let tray = Tray::start(tip(false), pick_tx);
+    let (hand_tx, hands) = channel();
+    let lookout = Lookout::start(s.camera.clone(), s.voice_folder(), s.raise_hand, hand_tx);
     let tickets = Arc::new(Tickets::default());
-    let (tasks, inbox) = channel::<(u64, String)>();
+    let (knock_tx, knocks) = channel();
+    let room: Arc<dyn Desk> = Arc::new(Room { tickets: tickets.clone(), stops: stops.clone(), knocks: Mutex::new(knock_tx) });
+    let (mut door, mut echo) = (None, false);
+
+    let (tasks, inbox) = channel::<Task>();
     {
         let (stops, line, mouth, tickets, s) = (stops.clone(), line.clone(), mouth.clone(), tickets.clone(), s.clone());
         std::thread::spawn(move || {
             let mut pc = Pc::new(&s, stops.clone(), line, mouth);
             let mut session = Session::default();
-            for (n, task) in inbox {
+            for (n, task, to) in inbox {
+                let is_far = to.is_some();
+                session.from_far(is_far);
                 // First the signal goes down, then the number is looked at. A stop does it the other way round, so none is lost.
                 let end = if stops.arm() && tickets.alive(n) {
-                    session.run(&mut pc, &task)
+                    match to {
+                        Some(to) => far(&mut session, &mut pc, &task, to),
+                        None => session.run(&mut pc, &task),
+                    }
                 } else {
                     pc.show(Mood::Resting, "Stopped");
+                    to.into_iter().for_each(|to| to.send(State::Stopped, "Stopped."));
                     Ending::Stopped
                 };
                 // A task that a new one replaced says nothing more: by then the talk key has had its own tone.
-                if s.speak && end == Ending::Stopped && tickets.alive(n) {
+                if s.speak && !is_far && end == Ending::Stopped && tickets.alive(n) {
                     sound::play(Tone::Stopped);
                 }
                 tickets.end();
@@ -142,20 +292,19 @@ pub fn run() -> Result<(), String> {
         });
     }
     // What is shown here is said too, for whoever doesn't see it.
-    let tell = |mood, words: &str, hint| {
+    let tell = |mood, words: &str, hint: &str| {
         line.show(mood, words, hint);
         if s.speak {
             mouth.say(words);
         }
     };
-    tell(Mood::Speaking, &format!("Hold {} and talk, or tap it and type.", s.talk_key), "Esc stops a task");
+    // With a camera it waits until that is open, or can't be opened.
+    let mut greeted = !s.raise_hand;
+    if greeted {
+        tell(Mood::Speaking, &format!("Hold {} and talk, or tap it and type.", s.talk_key), "Esc stops a task");
+    }
 
-    let halt = || {
-        if tickets.busy() {
-            tickets.drop_all();
-            stops.stop_now();
-        }
-    };
+    let halt = || halt(&tickets, &stops);
     let give = |t: String| {
         if t.trim().is_empty() {
             line.show(Mood::Resting, "", "");
@@ -163,30 +312,184 @@ pub fn run() -> Result<(), String> {
             halt();
             let n = tickets.next();
             stops.expect();
-            let _ = tasks.send((n, t));
+            let _ = tasks.send((n, t, None));
         }
     };
     let write = || {
         line.show(Mood::Resting, "", "");
-        if let Some(t) = typebox::ask() {
+        IN_USE.store(true, SeqCst);
+        let typed = typebox::ask();
+        IN_USE.store(false, SeqCst);
+        if let Some(t) = typed {
             // The window he worked in needs a moment to come back.
             std::thread::sleep(Duration::from_millis(150));
             give(t);
         }
     };
-    let mut hearing: Option<Hearing> = None;
+    let hear = |hint| {
+        // The task first: otherwise it could still say its last sentence, into the open microphone.
+        halt();
+        mouth.hush();
+        line.show(Mood::Listening, "", hint);
+        if s.speak {
+            sound::play(Tone::Listening);
+        }
+        let on = Arc::new(AtomicBool::new(true));
+        (on.clone(), listen(ears.clone(), line.clone(), on, hint))
+    };
+    // The words are there. `aloud`: he held the key, so he waits for an answer also when there are none.
+    let done = |(on, thread): Hearing, aloud: bool| {
+        on.store(false, SeqCst);
+        match thread.join() {
+            Ok(Ok(t)) if t.trim().is_empty() && aloud => tell(Mood::Unsure, &format!("I heard nothing. Hold {} while you talk.", s.talk_key), ""),
+            Ok(Ok(t)) if t.trim().is_empty() => line.show(Mood::Unsure, "I heard nothing. Talk while your hand is up.", ""),
+            Ok(Ok(t)) => give(t),
+            Ok(Err(e)) => tell(Mood::Failed, &format!("I can't hear you: {e}. Tap {} to type instead.", s.talk_key), ""),
+            Err(_) => tell(Mood::Failed, "The microphone part broke. Try again.", ""),
+        }
+    };
+    // Ends the recording, and nothing is done with it. It waits, because a word may just be on its way to the panel.
+    let forget = |(on, thread): Hearing| {
+        on.store(false, SeqCst);
+        let _ = thread.join();
+    };
+    let mut hearing: Option<(Hearing, By)> = None;
+    let mut hand_since = 0;
+    // The program that had the microphone when he raised his hand, so that he is told once and not at every move in a call.
+    let mut left = None;
+    // What the camera has to say: mood, words, hint, and whether it is said aloud. It waits until nobody needs the panel.
+    let mut news: Option<(Mood, String, String, bool)> = None;
+    if s.from_echo {
+        match Door::open(room.clone()) {
+            Ok(d) => (door, echo) = (Some(d), true),
+            Err(e) => news = Some((Mood::Failed, first_up(&e), String::new(), true)),
+        }
+    }
+    tray.mark(s.raise_hand, echo);
+    let mut watched = true;
+    let mut looked = 0;
     let mut beat = Beat::default();
     loop {
-        if beat.due(THINKING.load(SeqCst), now_ms()) && s.speak {
+        IN_USE.store(hearing.is_some(), SeqCst);
+        if beat.due(THINKING.load(SeqCst) && !FAR.load(SeqCst), now_ms()) && s.speak {
             sound::play(Tone::Working);
         }
         if let Ok(p) = picks.try_recv() {
             match p {
-                Pick::Type => write(),
+                Pick::Type => {
+                    // While the box is open nobody would see the hand go down.
+                    hearing.take().into_iter().for_each(|h| forget(h.0));
+                    write();
+                }
+                Pick::Hand => {
+                    let on = !lookout.on();
+                    let kept = Settings::change(|s| s.raise_hand = on);
+                    // Off is off, also when it can't be written down.
+                    if kept.is_ok() || !on {
+                        lookout.set(on);
+                        greeted = false;
+                        tray.say(&tip(false));
+                    }
+                    if let Err(e) = kept {
+                        news = Some((Mood::Failed, not_kept(on, &e), String::new(), true));
+                    }
+                    tray.mark(lookout.on(), echo);
+                }
+                Pick::Echo => {
+                    let on = !echo;
+                    let opened = match &door {
+                        None if on => Door::open(room.clone()).map(|d| door = Some(d)),
+                        _ => Ok(()),
+                    };
+                    let kept = opened.and_then(|_| Settings::change(|s| s.from_echo = on));
+                    echo = on && kept.is_ok();
+                    door.iter().for_each(|d| d.set(echo));
+                    if !echo && tickets.is_far() {
+                        halt();
+                    }
+                    news = Some(match kept {
+                        Ok(()) => (Mood::Speaking, if on { "I take requests from your Echo now." } else { "I take no more requests from your Echo." }.into(), String::new(), true),
+                        Err(e) => (Mood::Failed, not_kept(on, &e), String::new(), true),
+                    });
+                    tray.mark(lookout.on(), echo);
+                }
                 Pick::Settings => {
                     let _ = std::process::Command::new("notepad.exe").arg(settings::file()).spawn();
                 }
                 Pick::Quit => break,
+            }
+        }
+        let by = hearing.as_ref().map(|h| h.1);
+        let seen = match hands.try_recv() {
+            // The one who watches says nothing more: it broke, it hangs, or it was just switched off.
+            _ if by == Some(By::Hand) && (!lookout.on() || now_ms().saturating_sub(hand_since) > HAND_MS) => Some(Seen::Lost),
+            Ok(e) => Some(e),
+            Err(TryRecvError::Disconnected) if std::mem::take(&mut watched) => {
+                news = Some((Mood::Failed, format!("The part that watches the camera broke. Hold {} instead.", s.talk_key), String::new(), true));
+                Some(Seen::Lost)
+            }
+            Err(_) => None,
+        };
+        if let Some(e) = seen {
+            match by_hand(&e, now_ms(), by, tickets.busy(), || mic::taken_by(&s.no_call)) {
+                Act::Listen => {
+                    (left, hand_since) = (None, now_ms());
+                    hearing = Some((hear("Lower your hand when you are done"), By::Hand));
+                }
+                Act::Finish => hearing.take().into_iter().for_each(|h| done(h.0, false)),
+                Act::Forget(why) => {
+                    hearing.take().into_iter().for_each(|h| forget(h.0));
+                    line.show(Mood::Unsure, &format!("{why} I did nothing."), "");
+                }
+                Act::Leave(p) if left.as_ref() != Some(&p) => {
+                    line.show(Mood::Unsure, &format!("{p} is using the microphone, so I don't listen to your hand. Hold {} instead.", s.talk_key), "Not a call? Add it to \"no_call\" in the settings");
+                    left = Some(p);
+                }
+                Act::Leave(_) | Act::Nothing => {}
+            }
+            let camera = match e {
+                Seen::Watching(name) => {
+                    let hint = format!("{name} is on. Its pictures stay on this PC");
+                    Some((Mood::Speaking, format!("Raise a hand or hold {}, and talk.", s.talk_key), hint, !std::mem::replace(&mut greeted, true)))
+                }
+                Seen::Trouble(why) => {
+                    greeted = true;
+                    Some((Mood::Failed, format!("I can't see a raised hand: {why}. Hold {} instead.", s.talk_key), String::new(), true))
+                }
+                Seen::Off => Some((Mood::Speaking, "The camera is off.".into(), String::new(), true)),
+                Seen::Hand(..) | Seen::Lost => None,
+            };
+            if let Some(n) = camera {
+                // Only when it works there is a hint, and then the camera is on.
+                tray.say(&tip(!n.2.is_empty()));
+                news = Some(n);
+            }
+        }
+        if let Some((mood, words, hint, aloud)) = news.take_if(|_| hearing.is_none() && !tickets.busy()) {
+            if aloud {
+                tell(mood, &words, &hint);
+            } else {
+                line.show(mood, &words, &hint);
+            }
+        }
+        if let Ok(k) = knocks.try_recv() {
+            if !k.taken.swap(true, SeqCst) {
+                // Here, where all tasks are given out, nobody can come in between.
+                match may_come(echo, locked(), hearing.is_some() || tickets.busy()) {
+                    State::Ready => {
+                        k.to.send(State::Heard, "");
+                        let n = tickets.next_far();
+                        stops.expect();
+                        let _ = tasks.send((n, k.text, Some(k.to)));
+                    }
+                    s => say_state(&k.to, s),
+                }
+            }
+        }
+        if now_ms().saturating_sub(looked) > 1000 {
+            looked = now_ms();
+            if tickets.is_far() && locked() {
+                halt();
             }
         }
         match talk.recv_timeout(Duration::from_millis(60)) {
@@ -195,29 +498,19 @@ pub fn run() -> Result<(), String> {
                 if ASKING.load(SeqCst) {
                     continue;
                 }
-                // The task first: otherwise it could still say its last sentence, into the open microphone.
-                halt();
-                mouth.hush();
-                line.show(Mood::Listening, "", "");
-                if s.speak {
-                    sound::play(Tone::Listening);
-                }
-                let on = Arc::new(AtomicBool::new(true));
-                hearing = Some((on.clone(), listen(ears.clone(), line.clone(), on)));
+                // With a hand up she listens already. From here on the key says how long.
+                let h = hearing.take().map(|h| h.0).unwrap_or_else(|| hear(""));
+                hearing = Some((h, By::Key));
             }
             Ok(Talk::Up(ms)) => {
-                let Some((on, thread)) = hearing.take() else { continue };
-                on.store(false, SeqCst);
+                // A hand may be up that the key has nothing to do with.
+                let Some((h, _)) = hearing.take_if(|h| h.1 == By::Key) else { continue };
                 if ms < TAP_MS {
+                    forget(h);
                     write();
                     continue;
                 }
-                match thread.join() {
-                    Ok(Ok(t)) if t.trim().is_empty() => tell(Mood::Unsure, &format!("I heard nothing. Hold {} while you talk.", s.talk_key), ""),
-                    Ok(Ok(t)) => give(t),
-                    Ok(Err(e)) => tell(Mood::Failed, &format!("I can't hear you: {e}. Tap {} to type instead.", s.talk_key), ""),
-                    Err(_) => tell(Mood::Failed, "The microphone part broke. Try again.", ""),
-                }
+                done(h, true);
             }
             Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
             Err(_) => break,
@@ -228,9 +521,42 @@ pub fn run() -> Result<(), String> {
     Ok(())
 }
 
+fn not_kept(on: bool, why: &str) -> String {
+    if on {
+        format!("I can't switch that on: {why}")
+    } else {
+        format!("It is off, but only until I am started again: {why}")
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn what_a_raised_hand_does() {
+        let (up, down, long) = (Seen::Hand(Hand::Up, 5000), Seen::Hand(Hand::Down, 5000), Seen::Hand(Hand::TooLong, 5000));
+        let by_hand = |e: &Seen, open, busy, taken: fn() -> Option<String>| by_hand(e, 5060, open, busy, taken);
+        let free = || None;
+        let call = || Some("ms-teams".to_string());
+        assert_eq!(by_hand(&up, None, false, free), Act::Listen);
+        assert_eq!(by_hand(&up, None, false, call), Act::Leave("ms-teams".into()));
+        assert_eq!(by_hand(&down, Some(By::Hand), false, free), Act::Finish);
+        for (e, taken) in [(&long, free as fn() -> Option<String>), (&Seen::Lost, free), (&down, call)] {
+            assert!(matches!(by_hand(e, Some(By::Hand), false, taken), Act::Forget(_)), "{e:?}");
+        }
+        assert_eq!(super::by_hand(&up, 9000, None, false, free), Act::Nothing, "he was typing when it went up");
+        // A task is at work, or its question is open: no yes, no no, no stop, and no microphone.
+        for e in [&up, &down, &long, &Seen::Lost] {
+            assert_eq!(by_hand(e, None, true, free), Act::Nothing);
+        }
+        // The key is down: then the key alone says how long.
+        for e in [&up, &down, &long, &Seen::Lost] {
+            assert_eq!(by_hand(e, Some(By::Key), false, free), Act::Nothing);
+        }
+        for e in [Seen::Watching(String::new()), Seen::Trouble(String::new()), Seen::Off] {
+            assert_eq!(by_hand(&e, Some(By::Hand), false, free), Act::Nothing);
+        }
+    }
     #[test]
     fn a_new_task_replaces_the_old_ones() {
         let t = Tickets::default();
@@ -245,5 +571,32 @@ mod tests {
         assert!(t.busy(), "the last one still runs");
         t.end();
         assert!(!t.busy());
+    }
+    #[test]
+    fn another_room_stops_only_its_own() {
+        let t = Tickets::default();
+        assert!(!t.is_far(), "nothing runs");
+        t.next_far();
+        assert!(t.is_far());
+        // He gives one at the PC, and that replaces it.
+        t.drop_all();
+        let mine = t.next();
+        assert!(!t.is_far() && t.alive(mine));
+        t.end();
+        t.end();
+        assert!(!t.is_far());
+        t.next_far();
+        t.end();
+        assert!(!t.is_far(), "it is over");
+    }
+    #[test]
+    fn who_may_come() {
+        for locked in [true, false] {
+            for busy in [true, false] {
+                assert_eq!(may_come(false, locked, busy), State::Off);
+            }
+            assert_eq!(may_come(true, true, locked), State::Locked);
+        }
+        assert_eq!((may_come(true, false, true), may_come(true, false, false)), (State::Busy, State::Ready));
     }
 }

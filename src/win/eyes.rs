@@ -127,17 +127,25 @@ pub fn title_of(h: HWND) -> String {
     text(&b[..n])
 }
 
+/// Where the file of this program lies. Empty: Windows doesn't tell.
+pub(super) fn path_of(pid: u32) -> String {
+    unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) }.map(|p| path(&Owned(p))).unwrap_or_default()
+}
+fn path(p: &Owned) -> String {
+    let mut b = [0u16; 1024];
+    let mut n = b.len() as u32;
+    match unsafe { QueryFullProcessImageNameW(p.0, PROCESS_NAME_WIN32, windows::core::PWSTR(b.as_mut_ptr()), &mut n) } {
+        Ok(()) => text(&b[..n as usize]),
+        Err(_) => String::new(),
+    }
+}
+
 /// The program's file name and whether it has more rights than we do. No answer counts as more rights.
-fn program(pid: u32) -> (String, bool) {
+pub(super) fn program(pid: u32) -> (String, bool) {
     unsafe {
         let Ok(p) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) else { return (String::new(), true) };
         let p = Owned(p);
-        let mut b = [0u16; 1024];
-        let mut n = b.len() as u32;
-        let path = match QueryFullProcessImageNameW(p.0, PROCESS_NAME_WIN32, windows::core::PWSTR(b.as_mut_ptr()), &mut n) {
-            Ok(()) => text(&b[..n as usize]),
-            Err(_) => String::new(),
-        };
+        let path = path(&p);
         let name = path.rsplit('\\').next().unwrap_or("").to_lowercase();
         let name = name.strip_suffix(".exe").unwrap_or(&name).to_string();
         let admin = |h| -> Option<bool> {

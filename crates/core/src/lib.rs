@@ -6,10 +6,12 @@
 pub mod aloud;
 pub mod commands;
 pub mod deeds;
+pub mod echo;
 pub mod gate;
 pub mod look;
 pub mod prompt;
 pub mod proof;
+pub mod raise;
 pub mod reply;
 pub mod screen;
 pub mod session;

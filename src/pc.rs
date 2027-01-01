@@ -3,6 +3,7 @@
 use crate::files::{self, local_path};
 use crate::models::Brain;
 use crate::settings::Settings;
+use crate::win::door::Reply;
 use crate::win::eyes::{self, Reader};
 use crate::win::hands::Hand;
 use crate::win::paint::Line;
@@ -11,6 +12,7 @@ use crate::win::speak::Mouth;
 use crate::win::stop::Stops;
 use crate::win::{keys, now_ms, system};
 use line_core::aloud::question;
+use line_core::echo::State;
 use line_core::proof::{Check, Reading};
 use line_core::screen::{host_of, is_browser, Item, Listed, Role, Screen, Window};
 use line_core::words::plain;
@@ -32,6 +34,8 @@ const ASK_MS: u64 = 60_000;
 pub static ASKING: AtomicBool = AtomicBool::new(false);
 /// The AI is thinking, or it is about to. Nothing is said meanwhile, so `app` lets a tone be heard now and then.
 pub static THINKING: AtomicBool = AtomicBool::new(false);
+/// The task came from another room. Then the answers are heard there, and here only the panel shows them.
+pub static FAR: AtomicBool = AtomicBool::new(false);
 
 type Stamp = Option<(u64, std::time::SystemTime)>;
 
@@ -48,6 +52,9 @@ pub struct Pc {
     apps: Vec<(String, String)>,
     file: Option<(PathBuf, Stamp)>,
     moved: Option<Moved>,
+    /// Where the answers go when the task came from another room, and the last one.
+    far: Option<Reply>,
+    said: String,
 }
 
 impl Pc {
@@ -66,7 +73,18 @@ impl Pc {
             apps: vec![],
             file: None,
             moved: None,
+            far: None,
+            said: String::new(),
         }
+    }
+    /// From here on this is for somebody in another room, or for him at the PC again.
+    pub fn answer_to(&mut self, far: Option<Reply>) {
+        FAR.store(far.is_some(), SeqCst);
+        (self.far, self.said) = (far, String::new());
+    }
+    /// The last thing she said to another room.
+    pub fn said(&self) -> &str {
+        &self.said
     }
     fn stamp(p: &PathBuf) -> Stamp {
         std::fs::metadata(p).ok().filter(|m| m.is_file()).and_then(|m| Some((m.len(), m.modified().ok()?)))
@@ -259,6 +277,12 @@ impl Hands for Pc {
     }
 }
 impl Pc {
+    /// Aloud at the PC, also when the task came from another room.
+    fn here(&self, words: &str) {
+        if self.speak {
+            self.mouth.say(words);
+        }
+    }
     fn guarded(&self, f: impl FnOnce() -> Result<(), Slip>) -> Result<(), Slip> {
         if self.stops.stopped() {
             Err(Slip::Stopped)
@@ -278,6 +302,7 @@ impl Model for Pc {
 impl Human for Pc {
     fn show(&mut self, mood: Mood, words: &str) {
         let hint = match mood {
+            Mood::Thinking | Mood::Pointing(..) if self.far.is_some() => "From the Echo. Esc stops it",
             Mood::Thinking | Mood::Pointing(..) => "Esc stops it",
             _ => "",
         };
@@ -285,7 +310,9 @@ impl Human for Pc {
         self.line.show(mood, words, hint);
     }
     fn say(&mut self, words: &str) {
-        if self.speak {
+        if self.far.is_some() {
+            self.said = words.into();
+        } else if self.speak {
             self.mouth.say(words);
         }
     }
@@ -294,21 +321,32 @@ impl Human for Pc {
     }
     fn may_i(&mut self, what: &str, why: &str, at: Option<(i32, i32, i32, i32)>) -> Answer {
         ASKING.store(true, SeqCst);
-        let words = format!("{what}?\n{}", first_up(why));
-        self.line.ask(Mood::NeedsYou, &words, &format!("Hold {} until the bar is full: yes.   Tap it: no.   Esc: stop.", self.key), at);
-        self.say(&aloud(what, why, &self.key));
-        let asked = now_ms();
-        let end = asked + ASK_MS;
+        let (words, hint) = (format!("{what}?\n{}", first_up(why)), format!("Hold {} until the bar is full: yes.   Tap it: no.   Esc: stop.", self.key));
+        let mut turn = Turn::new(self.far.is_some(), now_ms());
+        if let Some(to) = &self.far {
+            let asks = format!("{} {}.", question(what), first_up(why));
+            to.send(State::Asks, &asks);
+            self.line.ask(Mood::NeedsYou, &format!("From the Echo: {words}"), &format!("Press {} when you are here.   Esc: stop.", self.key), at);
+            self.here(&format!("Somebody asks from the Echo. {asks} Press {} when you are here.", self.key));
+        } else {
+            self.line.ask(Mood::NeedsYou, &words, &hint, at);
+            self.here(&aloud(what, why, &self.key));
+        }
         // The last hold that counted, to tell a tap when it ends.
         let mut last = (0, 0);
         let answer = loop {
             if self.stops.stopped() {
                 break Answer::Stop;
             }
-            if now_ms() > end {
+            if now_ms() > turn.asked + ASK_MS {
+                self.mouth.hush();
                 break Answer::No;
             }
-            let fresh = began_after(asked, keys::since());
+            if turn.comes(now_ms(), keys::since()) {
+                self.line.ask(Mood::NeedsYou, &words, &hint, at);
+                self.here(&aloud(what, why, &self.key));
+            }
+            let fresh = turn.counts(keys::since());
             let held = if fresh { keys::held_ms() } else { 0 };
             self.line.held(held as f32 / YES_MS as f32);
             if held > 0 {
@@ -348,7 +386,30 @@ fn began_after(asked: u64, since: u64) -> bool {
     since >= asked + READ_MS
 }
 
-fn first_up(s: &str) -> String {
+/// When a finger on the key is an answer. Nobody at the PC waits for a question from another room: whoever presses the key then
+/// wants to talk or to type. So the first press only says that he is there, and then he is asked.
+struct Turn {
+    here: bool,
+    asked: u64,
+}
+impl Turn {
+    fn new(far: bool, now: u64) -> Self {
+        Turn { here: !far, asked: now }
+    }
+    /// True once: he has just come, so ask him.
+    fn comes(&mut self, now: u64, since: u64) -> bool {
+        if self.here || since < self.asked {
+            return false;
+        }
+        (self.here, self.asked) = (true, now);
+        true
+    }
+    fn counts(&self, since: u64) -> bool {
+        self.here && began_after(self.asked, since)
+    }
+}
+
+pub fn first_up(s: &str) -> String {
     let mut c = s.chars();
     c.next().map(|f| f.to_uppercase().collect::<String>() + c.as_str()).unwrap_or_default()
 }
@@ -387,6 +448,17 @@ mod tests {
         assert!(!began_after(5000, 0), "no finger on the key");
         assert!(!began_after(5000, 4900) && !began_after(5000, 5600), "it began before he could read");
         assert!(began_after(5000, 6000));
+    }
+    #[test]
+    fn a_question_from_another_room_takes_two_presses() {
+        let mut t = Turn::new(true, 5000);
+        assert!(!t.comes(5100, 0) && !t.counts(0));
+        assert!(!t.comes(5100, 4000) && !t.counts(4000), "the key was down before the question came");
+        // Half a minute later he holds it to talk. However long he holds it, that is no yes.
+        assert!(!t.counts(35_000) && t.comes(35_010, 35_000) && !t.comes(35_030, 35_000) && !t.counts(35_000));
+        assert!(!t.counts(35_900) && t.counts(36_100), "now he has heard it");
+        let mut near = Turn::new(false, 5000);
+        assert!(!near.comes(7000, 6500) && near.counts(6500), "here one is enough");
     }
     fn item(role: Role, name: &str, value: Option<&str>, on: Option<bool>) -> Item {
         Item { n: 1, key: "k".into(), role, name: name.into(), value: value.map(Into::into), on, enabled: true, focused: false, password: false, multiline: false, rich: false, area: (0, 0, 9, 9) }

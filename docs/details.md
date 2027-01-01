@@ -55,6 +55,57 @@ After each press the AI gets the new list of buttons, at most 20 times. It ends 
 
 "Circle the total", "highlight the part about opening hours": her line goes around it, follows it when you scroll, and leaves after twelve seconds, with Esc, or when the window changes. It works for everything in the window in front that has a name or a text.
 
+## Raise a hand
+
+Switch it on with **Raise a hand to talk (camera)** in the menu of the icon by the clock, or with `"raise_hand": true` in the settings. The panel says which camera is on.
+
+- **What counts:** an open hand, the palm or the back of it, with the fingers up. It takes about half a second. Two notes up tell you that she listens.
+- **When it ends:** the hand is down, or a fist, for most of a second. While you talk it may lean and move. What was heard is then done, as if you had let go of F9. That also holds when you raised your hand without meaning it, so switch this off when you talk with somebody in the room.
+- **What doesn't count:** a hand that holds a phone or a cup, points, or shows a thumb. A hand that was there when the camera started has to go away first. After a minute she stops listening and does nothing with what she heard. If a poster with a raised hand hangs in view, turn the camera: every time somebody walks past it, it counts as a new one.
+- **While she works on something it does nothing.** It doesn't stop her, and when she asks for a yes, only the key counts. To stop her, press Esc or hold F9.
+- **In a call it does nothing.** As long as another program on this PC is using the microphone, she leaves your hand alone and the panel says so once. If a call begins while your hand is up, she does nothing with what she heard. F9 works.
+- **A program that always listens** and is no call, such as one that waits for its own wake word, would keep your hand from ever working. Write its name into the settings, `"no_call": ["python"]`, and start the app again. Then it doesn't count. `talk-it-done-desktop check` says if a program is in the way right now.
+- **Other programs can use the same camera** at the same time. She never takes it for herself.
+- **Which camera:** one that is plugged in goes before the one in the PC, and both before one that a program makes up, such as for streaming. For another one, put a part of its name in the settings, `"camera": "Logitech"`, and start the app again.
+- **If the camera goes away** while your hand is up, she stops listening and does nothing with what she heard. She looks for a camera again every few seconds.
+- **Your pictures:** they stay in memory until the next one comes. Nothing about them is written down, not even that a hand was up.
+
+`talk-it-done-desktop hand` in a terminal watches for 15 seconds and says when your hand is up. It opens no microphone. `talk-it-done-desktop hand picture.jpg` says what it sees in a picture.
+
+## From an Echo
+
+Say it in the kitchen, and it happens at your PC. For that you need [Talk It Done](https://github.com/jimmyjames177414/talk-it-done), which listens to your Echo, on the same PC. This app only opens a door for it, and the door is shut until you choose **Take requests from an Echo (Talk It Done)** in the menu of the icon by the clock, or put `"from_echo": true` in the settings and start the app again.
+
+- **It counts as spoken words, no more.** The same rules are read before every step. Whatever needs a yes waits for a finger on the key at the PC, for a minute, and the panel says "From the Echo". The first press only says that you are there, because you may have wanted to talk. Then she asks you, and you hold the key for yes. There is no way to send a yes through this door.
+- **The PC goes first.** While she works on something, or the key is held, a hand is up or the box to type into is open, a request gets "busy". When you talk with the key or type a task, that stops what came from the Echo. So does shutting the door. But she can't know that you are writing a letter in another program: a task from the Echo uses the window in front, like every task.
+- **When the PC is locked** a request gets "locked", and a task from the Echo that still runs is stopped.
+- **"Undo that"** takes back the last task, wherever it came from. A question is answered where it was asked.
+- **You hear the answer at the Echo.** At the PC the panel shows it. Only a question that needs a yes is said here, too. The answer can hold what stands in your windows, so everybody near the Echo may hear it.
+- **Nothing is on the network.** The door is a named pipe that only your own Windows user can open, from this PC. Other programs that run as you could use it, too, while it is on. They get no further than a voice does.
+
+For whoever builds the other side: `talk-it-done-desktop from-echo` reads one line of JSON and prints one line of JSON at a time.
+
+```
+in    {"v":1,"id":"8 to 64 letters, digits, - or _","at":1800000000000,"do":"task","text":"Turn on dark mode"}
+out   {"id":"...","state":"heard","text":""}
+      {"id":"...","state":"asks","text":"Shall I press Delete in Drafts? It says delete."}
+      {"id":"...","state":"done","text":"..."}
+```
+
+`at` is the time in milliseconds since 1970. A request that is older than ten seconds, or that came before, isn't taken. `do` is `task`, `stop` or `state`. `stop` does what Esc does, but only for a task that came through this door. `heard` and `asks` are on the way. The last line is one of these:
+
+| State | It means |
+| --- | --- |
+| `done` | Done, and a check has read it |
+| `answered` | She said something. There was nothing to check |
+| `question` | She needs to know more. The next task within two minutes is the answer |
+| `unsure` | It could not be confirmed |
+| `failed` | It didn't work, or the request wasn't taken |
+| `no` | You said no, or nobody came to the PC |
+| `stopped`, `busy`, `locked`, `off`, `ready` | What they say. `off` also when the app isn't running |
+
+Go by the last line. The exit code only tells whether the line you sent was a good one: 0, or 2 when it couldn't be read, was too old or had come before, or when the app didn't answer.
+
 ## Without looking
 
 | You hear | It means |

@@ -58,6 +58,10 @@ $s.SetOutputToWaveFile("$env:RUNNER_TEMP\say.wav", $f); $s.Speak('Turn on dark m
 $t = & "$app\talk-it-done-desktop.exe" hear "$env:RUNNER_TEMP\say.wav" | Out-String
 Write-Host $t
 Check ($t -match '(?i)turn on dark mode') 'the installed app hears a spoken sentence'
+$t = & "$app\talk-it-done-desktop.exe" hand tests\hands | Out-String
+Write-Host $t
+foreach ($up in 'raised', 'raised-far', 'raised-leaning') { Check ($t -match "(?m)^$up\.png: a raised hand") "it sees the hand in $up.png" }
+foreach ($no in 'fist', 'hanging', 'nobody', 'sideways', 'somebody') { Check ($t -match "(?m)^$no\.png: no raised hand") "and none in $no.png" }
 $t = & "$app\talk-it-done-desktop.exe" say 'I took back the text. I checked: it is as before.' | Out-String
 Write-Host $t
 Check ($t -match '(?i)it hears: .*took back the text.*as before') 'she speaks with her own voice, and the app understands her'
