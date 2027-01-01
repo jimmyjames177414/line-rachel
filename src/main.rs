@@ -65,7 +65,7 @@ fn main() -> std::process::ExitCode {
             say(Ok(line_core::prompt::windows(&shown, private.len())))
         }
         Some("hear") => say(hear(&word)),
-        Some("hand") => say(Settings::load().and_then(|s| lookout::report(&s.camera, &s.voice_folder(), &word))),
+        Some("hand") => say(Settings::load().and_then(|s| lookout::report(&s.camera, &s.voice_folder(), &word, &s.no_call))),
         Some("from-echo") => {
             use std::io::{BufRead, Read, Write};
             let mut l = String::new();
@@ -98,7 +98,7 @@ fn main() -> std::process::ExitCode {
                 line("hearing", win::mic::Ear::new(&s.voice_folder()).map(|_| ())),
                 line("her voice", win::voice::Voice::ready(&s.voice_folder()).map(|_| ())),
                 match s.raise_hand {
-                    true => format!("raising a hand: {}", lookout::ready(&s.camera, &s.voice_folder()).map(|c| format!("ready, with {c}")).unwrap_or_else(|e| e)),
+                    true => format!("raising a hand: {}", lookout::ready(&s.camera, &s.voice_folder(), &s.no_call).unwrap_or_else(|e| e)),
                     false => "raising a hand: switched off".into(),
                 },
                 line("AI", Brain::new(s.model.clone()).ready()),

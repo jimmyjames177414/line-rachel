@@ -14,6 +14,9 @@ pub struct Settings {
     pub raise_hand: bool,
     /// A part of the camera's name. Empty: one that is plugged in, and else the one in the PC.
     pub camera: String,
+    /// Programs that always keep the microphone open and are no call, such as one that waits for its own wake word. Their file
+    /// names. While only they record, a raised hand counts.
+    pub no_call: Vec<String>,
     /// Takes requests that somebody said to an Echo and Talk It Done handed over. Whatever needs a yes still waits for a finger
     /// on the talk key.
     pub from_echo: bool,
@@ -41,7 +44,18 @@ pub struct Model {
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { talk_key: "F9".into(), model: Model::default(), raise_hand: false, camera: String::new(), from_echo: false, speak: true, pictures: true, rachel: true, voice: String::new() }
+        Settings {
+            talk_key: "F9".into(),
+            model: Model::default(),
+            raise_hand: false,
+            camera: String::new(),
+            no_call: vec![],
+            from_echo: false,
+            speak: true,
+            pictures: true,
+            rachel: true,
+            voice: String::new(),
+        }
     }
 }
 impl Default for Model {

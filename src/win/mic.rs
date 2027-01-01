@@ -73,11 +73,11 @@ pub fn record(mut go_on: impl FnMut() -> bool, mut each: impl FnMut(&[f32])) -> 
 }
 
 /// Another program that records right now, such as one he is in a call with. Its file name. When Windows doesn't answer at
-/// all, there may be one, too.
-pub fn taken_by() -> Option<String> {
+/// all, there may be one, too. `no_call`: the ones that always record and are left out.
+pub fn taken_by(no_call: &[String]) -> Option<String> {
     let look = || unsafe {
         let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
-        let r = recording();
+        let r = recording(no_call);
         CoUninitialize();
         r
     };
@@ -85,7 +85,11 @@ pub fn taken_by() -> Option<String> {
     std::thread::scope(|s| s.spawn(look).join()).ok().and_then(Result::ok).unwrap_or_else(|| Some(SOMEBODY.into()))
 }
 const SOMEBODY: &str = "another program";
-unsafe fn recording() -> windows::core::Result<Option<String>> {
+/// Whether he named this program as one that is no call. He may have written it with its ".exe".
+fn left_out(name: &str, no_call: &[String]) -> bool {
+    no_call.iter().map(|n| n.trim().to_lowercase()).any(|n| !name.is_empty() && n.strip_suffix(".exe").unwrap_or(&n) == name)
+}
+unsafe fn recording(no_call: &[String]) -> windows::core::Result<Option<String>> {
     let all: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)?;
     let mics = all.EnumAudioEndpoints(eCapture, DEVICE_STATE_ACTIVE)?;
     for i in 0..mics.GetCount()? {
@@ -96,6 +100,9 @@ unsafe fn recording() -> windows::core::Result<Option<String>> {
             let pid = one.GetProcessId().unwrap_or(0);
             if one.GetState() == Ok(AudioSessionStateActive) && pid != 0 && pid != GetCurrentProcessId() {
                 let name = program(pid).0;
+                if left_out(&name, no_call) {
+                    continue;
+                }
                 return Ok(Some(if name.is_empty() { SOMEBODY.into() } else { name }));
             }
         }
@@ -298,5 +305,19 @@ impl Hearing<'_> {
 impl Drop for Hearing<'_> {
     fn drop(&mut self) {
         unsafe { (self.ear.c.stream_drop)(self.s) }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::left_out;
+    #[test]
+    fn only_what_he_named_is_no_call() {
+        let named = ["Python.exe ".to_string(), String::new()];
+        assert!(left_out("python", &named));
+        for other in ["ms-teams", "pythonw", ""] {
+            assert!(!left_out(other, &named), "{other}");
+        }
+        assert!(!left_out("python", &[]));
     }
 }

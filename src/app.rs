@@ -431,7 +431,7 @@ pub fn run() -> Result<(), String> {
             Err(_) => None,
         };
         if let Some(e) = seen {
-            match by_hand(&e, now_ms(), by, tickets.busy(), mic::taken_by) {
+            match by_hand(&e, now_ms(), by, tickets.busy(), || mic::taken_by(&s.no_call)) {
                 Act::Listen => {
                     (left, hand_since) = (None, now_ms());
                     hearing = Some((hear("Lower your hand when you are done"), By::Hand));
@@ -442,7 +442,7 @@ pub fn run() -> Result<(), String> {
                     line.show(Mood::Unsure, &format!("{why} I did nothing."), "");
                 }
                 Act::Leave(p) if left.as_ref() != Some(&p) => {
-                    line.show(Mood::Unsure, &format!("{p} is using the microphone, so I don't listen to your hand. Hold {} instead.", s.talk_key), "");
+                    line.show(Mood::Unsure, &format!("{p} is using the microphone, so I don't listen to your hand. Hold {} instead.", s.talk_key), "Not a call? Add it to \"no_call\" in the settings");
                     left = Some(p);
                 }
                 Act::Leave(_) | Act::Nothing => {}

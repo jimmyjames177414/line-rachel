@@ -155,18 +155,21 @@ fn watch(c: &mut dyn Source, look: impl Fn(&Frame, bool) -> Result<Option<bool>,
     end
 }
 
-/// Everything is there, and the camera gives pictures. Its name.
-pub fn ready(camera: &str, voice: &Path) -> Result<String, String> {
+/// Everything is there, and the camera gives pictures. Says which one, and if a program is in the way right now.
+pub fn ready(camera: &str, voice: &Path, no_call: &[String]) -> Result<String, String> {
     Finder::new(voice)?;
     let mut c = Camera::open(camera)?;
     while c.newest()?.is_none() {
         nap(50);
     }
-    Ok(c.name().to_string())
+    Ok(match crate::win::mic::taken_by(no_call) {
+        Some(p) => format!("{} is ready, but {p} is using the microphone. As long as it does, a raised hand does nothing", c.name()),
+        None => format!("ready, with {}", c.name()),
+    })
 }
 
 /// For the terminal: what it sees in a picture or in a folder of pictures. Without one it watches the camera for 15 seconds.
-pub fn report(camera: &str, voice: &Path, path: &str) -> Result<String, String> {
+pub fn report(camera: &str, voice: &Path, path: &str, no_call: &[String]) -> Result<String, String> {
     let f = Finder::new(voice)?;
     let word = |up| if up == Some(true) { "a raised hand" } else { "no raised hand" };
     if !path.is_empty() {
@@ -181,7 +184,7 @@ pub fn report(camera: &str, voice: &Path, path: &str) -> Result<String, String> 
             .collect::<Vec<_>>()
             .join("\n"));
     }
-    if let Some(p) = crate::win::mic::taken_by() {
+    if let Some(p) = crate::win::mic::taken_by(no_call) {
         println!("{p} is using the microphone. As long as it does, a raised hand does nothing.");
     }
     let begun = now_ms();
