@@ -5,7 +5,7 @@ use line_core::gate::Rule;
 use line_core::proof::{Check, Outcome};
 use line_core::screen::{Role, Screen, Window};
 use line_core::session::{Ending, Session};
-use line_core::world::Mood;
+use line_core::world::{Dark, Mood};
 
 fn letter() -> Screen {
     Screen {
@@ -33,9 +33,21 @@ fn undo_puts_the_setting_back() {
     let mut s = Session::default();
     s.run(&mut pc, "turn on dark mode");
     s.run(&mut pc, "louder");
-    assert_eq!((pc.dark, pc.volume), (true, 40));
+    let all = Dark { programs: true, taskbar: true };
+    assert_eq!((pc.dark, pc.volume), (all, 40));
     assert_eq!(s.run(&mut pc, "undo that"), Ending::Checked(Outcome::Done));
-    assert_eq!((pc.dark, pc.volume), (true, 30));
+    assert_eq!((pc.dark, pc.volume), (all, 30));
+}
+#[test]
+fn undo_brings_back_a_dark_taskbar_beside_light_programs() {
+    let mut pc = Pc::new(letter(), &[]);
+    let was = Dark { programs: false, taskbar: true };
+    pc.dark = was;
+    let mut s = Session::default();
+    assert_eq!(s.run(&mut pc, "turn on dark mode"), Ending::Checked(Outcome::Done));
+    assert_eq!(pc.dark, Dark { programs: true, taskbar: true });
+    assert_eq!(s.run(&mut pc, "undo that"), Ending::Checked(Outcome::Done));
+    assert_eq!(pc.dark, was);
 }
 #[test]
 fn already_so_is_said_as_such() {
@@ -56,6 +68,20 @@ fn a_step_that_did_nothing_is_never_called_done() {
     assert!(matches!(run(&mut pc, "write hello"), Ending::Checked(Outcome::NotDone(_))));
     assert!(pc.sent[1].contains("Not done yet"));
     assert!(pc.said[0].starts_with("That did not work"));
+}
+#[test]
+fn an_answer_after_steps_is_no_way_around_the_check() {
+    let step = HELLO.replace(r#""last":true"#, r#""last":false"#);
+    let claim = r#"{"answer":"I wrote hello."}"#;
+    let mut pc = Pc::new(letter(), &[&step, claim, claim]);
+    pc.limp = true;
+    assert!(matches!(run(&mut pc, "write hello"), Ending::Checked(Outcome::NotDone(_))));
+    assert!(pc.sent[2].contains("Not done yet"));
+    assert!(pc.said.len() == 1 && pc.said[0].starts_with("That did not work") && !pc.said[0].contains("I wrote"), "{:?}", pc.said);
+
+    let mut pc = Pc::new(letter(), &[&step, r#"{"answer":"It has five letters."}"#]);
+    assert_eq!(run(&mut pc, "write hello and tell me how long it is"), Ending::Checked(Outcome::Done));
+    assert!(pc.said[0].starts_with("It has five letters. Done at ") && pc.said[0].contains("I checked"), "{:?}", pc.said);
 }
 #[test]
 fn what_cannot_be_read_is_unsure() {

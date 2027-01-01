@@ -84,6 +84,13 @@ pub trait Eyes {
     fn read(&mut self, check: &Check) -> Reading;
 }
 
+/// Windows has two switches for it: one for the programs, one for the taskbar and the Start menu. They can differ.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub struct Dark {
+    pub programs: bool,
+    pub taskbar: bool,
+}
+
 pub trait Hands {
     /// Asks Windows again what is there, and presses only if it is still the same control.
     fn press(&mut self, item: &Item) -> Result<(), Slip>;
@@ -104,7 +111,8 @@ pub trait Hands {
     fn volume(&mut self) -> Result<u8, Slip>;
     fn set_volume(&mut self, percent: u8) -> Result<(), Slip>;
     fn set_muted(&mut self, on: bool) -> Result<(), Slip>;
-    fn set_dark(&mut self, on: bool) -> Result<(), Slip>;
+    fn dark(&mut self) -> Result<Dark, Slip>;
+    fn set_dark(&mut self, to: Dark) -> Result<(), Slip>;
     /// Programs in the Start menu, by name.
     fn apps(&mut self) -> Vec<String>;
 }

@@ -870,12 +870,12 @@ fn j_dark_mode_there_and_back() {
     if !real() || std::env::var("CI").is_err() {
         return;
     }
-    let was = talk_it_done_desktop::win::system::dark().unwrap_or(false);
+    let was = talk_it_done_desktop::win::system::dark().unwrap();
     let word = |d: bool| if d { "turn on dark mode" } else { "turn off dark mode" };
-    let (said, asked, _, _) = whole("dark", word(!was), vec![]);
+    let (said, asked, _, _) = whole("dark", word(!was.programs), vec![]);
     assert!(said.contains("Checked(Done)"), "{said}");
     assert!(asked.is_empty());
-    assert_eq!(talk_it_done_desktop::win::system::dark().unwrap(), !was);
+    assert_eq!(talk_it_done_desktop::win::system::dark().unwrap().programs, !was.programs);
     talk_it_done_desktop::win::system::set_dark(was).unwrap();
 }
 

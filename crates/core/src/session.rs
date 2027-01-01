@@ -10,7 +10,7 @@ use crate::reply::{self, Hint, Reply};
 use crate::screen::{host_of, may_be_seen, place, Item, Listed, Place, Screen, Window};
 use crate::step::Step;
 use crate::words::plain;
-use crate::world::{folder_of, last_part, Answer, Crossing, Mood, Moved, Picture, Said, Slip, Viewer, World};
+use crate::world::{folder_of, last_part, Answer, Crossing, Dark, Mood, Moved, Picture, Said, Slip, Viewer, World};
 
 const MOST_ROUNDS: usize = 20;
 const MOST_BAD_REPLIES: usize = 3;
@@ -202,7 +202,7 @@ impl Session {
                 Err(s) => slipped(w, s),
             }),
             Command::Mute(on) => Some(self.set(w, Setting::Muted(on))),
-            Command::Dark(on) => Some(self.set(w, Setting::Dark(on))),
+            Command::Dark(on) => Some(self.set(w, Setting::Dark(Dark { programs: on, taskbar: on }))),
             Command::Open(what) => self.open_named(w, &what),
         }
     }
@@ -211,7 +211,7 @@ impl Session {
         let (check, was) = match to {
             Setting::Volume(p) => (Check::Volume { percent: p }, w.volume().ok().map(Setting::Volume)),
             Setting::Muted(on) => (Check::Muted { on }, Some(Setting::Muted(!on))),
-            Setting::Dark(on) => (Check::DarkMode { on }, Some(Setting::Dark(!on))),
+            Setting::Dark(to) => (Check::DarkMode { on: to.programs }, w.dark().ok().map(Setting::Dark)),
         };
         let before = w.begin(&check);
         if before == Reading::Yes {
@@ -220,7 +220,7 @@ impl Session {
         let r = match to {
             Setting::Volume(p) => w.set_volume(p),
             Setting::Muted(on) => w.set_muted(on),
-            Setting::Dark(on) => w.set_dark(on),
+            Setting::Dark(to) => w.set_dark(to),
         };
         if r != Err(Slip::Stopped) {
             // Only what was read counts as "before". A guess could set something he never had.
@@ -604,12 +604,14 @@ impl Session {
                 }
             };
 
-            let mut last = false;
+            let (mut last, mut answer) = (false, None);
             match reply {
-                Reply::Answer(a) => {
+                Reply::Answer(a) if !acted => {
                     tell(w, Mood::Speaking, &a);
                     return Ending::Answered;
                 }
+                // After steps it may say "I did it". So the PC looks first, as always.
+                Reply::Answer(a) => (last, answer) = (true, Some(a)),
                 Reply::Question(q) => {
                     tell(w, Mood::NeedsYou, &q);
                     return Ending::Asked;
@@ -777,7 +779,7 @@ impl Session {
                     say_first = format!("Not done yet: the PC looked, and {} is not so. Go on, or say why you can't.", c.words());
                     continue;
                 }
-                return conclude(w, c, settle(c, before, &after, acted));
+                return conclude(w, c, settle(c, before, &after, acted), answer);
             }
         }
         broke(w, "it took too many steps")
@@ -1304,10 +1306,11 @@ fn finish(w: &mut dyn Viewer, c: &Check, before: &Reading, acted: bool) -> Endin
     if w.stopped() {
         return stopped(w);
     }
-    conclude(w, c, settle(c, before, &after, acted))
+    conclude(w, c, settle(c, before, &after, acted), None)
 }
 
-fn conclude(w: &mut dyn Viewer, c: &Check, o: Outcome) -> Ending {
+/// `answer`: what the AI had to say after its steps. When it is seen that they didn't work, it isn't passed on.
+fn conclude(w: &mut dyn Viewer, c: &Check, o: Outcome, answer: Option<String>) -> Ending {
     let mood = match o {
         Outcome::Done | Outcome::AlreadySo => Mood::Done,
         Outcome::NotDone(_) => Mood::Failed,
@@ -1315,9 +1318,10 @@ fn conclude(w: &mut dyn Viewer, c: &Check, o: Outcome) -> Ending {
     };
     let at = w.time_of_day();
     let words = o.say(c, &at);
-    w.show(mood, &words);
+    let first = answer.filter(|_| !matches!(o, Outcome::NotDone(_))).map(|a| a + " ").unwrap_or_default();
+    w.show(mood, &format!("{first}{words}"));
     // On the panel it is short. Aloud there is somebody who did it.
-    w.say(&if o == Outcome::Done { somebody(&words) } else { words });
+    w.say(&format!("{first}{}", if o == Outcome::Done { somebody(&words) } else { words }));
     Ending::Checked(o)
 }
 

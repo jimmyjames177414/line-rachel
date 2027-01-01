@@ -19,7 +19,7 @@ Steps: {"do":"press","n":3}  {"do":"type","n":4,"text":"...","replace":false}  {
 {"do":"bring","window":2}   window 2 of the list of windows comes to the front. Only there can you press and type. Its check is in_front.
    "Go to" or "switch to" something: it is probably open already, so ask for the windows first. open_app may start it a second time.
 {"do":"move_file","from":"Downloads\\a.pdf","to":"Documents"}   one file into another folder, under the same name. Only in the person's Desktop, Documents, Downloads, Pictures, Music and Videos.
-Checks, one of which must be false now and true once the task is done:
+Checks, one of which must be false now and true once the whole task is done. When it has several parts, take what comes true last: what appears after saving, not the first field.
 {"kind":"text_shown","text":"..."}  {"kind":"field_holds","name":"...","text":"..."}  {"kind":"switch_is","name":"...","on":true}  {"kind":"window_open","title":"...","open":true}  {"kind":"in_front","name":"Notepad"}
 {"kind":"page_is","starts":"https://..."}  {"kind":"file_saved","path":"C:\\..."}  {"kind":"file_moved","from":"Downloads\\a.pdf","to":"Documents"}  {"kind":"dark_mode","on":true}  {"kind":"volume","percent":40}  {"kind":"muted","on":true}
 {"kind":"cannot_tell","why":"..."}  only when nothing on the PC would show it.

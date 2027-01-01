@@ -1,5 +1,7 @@
 //! touches: windows, keys, programs, files
 //! Only for the tests. `practice <log file>` is a window with fields and buttons that writes down every press.
+//! `practice <log file> aware` knows about enlarged screens. Without that Windows enlarges it, as it does with old programs.
+//! `practice <log file> quiet` opens without taking the focus. Both can stand there.
 //! `practice hang` holds Shift down in the middle of sending and then hangs, as a broken app would.
 //! `practice hang-stop` does the same, and another part of it asks for the stop by itself.
 
@@ -18,6 +20,7 @@ mod imp {
     use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
     use windows::Win32::Graphics::Gdi::{GetStockObject, WHITE_BRUSH};
     use windows::Win32::System::LibraryLoader::{GetModuleHandleW, LoadLibraryW};
+    use windows::Win32::UI::HiDpi::{SetProcessDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2};
     use windows::Win32::UI::Input::KeyboardAndMouse::*;
     use windows::Win32::UI::WindowsAndMessaging::*;
 
@@ -59,7 +62,12 @@ mod imp {
             return hang(arg == "hang-stop");
         }
         let _ = LOG.set(arg);
+        let more: Vec<String> = std::env::args().skip(2).collect();
+        let (aware, quiet) = (more.iter().any(|m| m == "aware"), more.iter().any(|m| m == "quiet"));
         unsafe {
+            if aware {
+                let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+            }
             let Ok(module) = GetModuleHandleW(None) else { return };
             let class = wide("TalkItDonePractice");
             RegisterClassW(&WNDCLASSW {
@@ -69,7 +77,22 @@ mod imp {
                 hbrBackground: windows::Win32::Graphics::Gdi::HBRUSH(GetStockObject(WHITE_BRUSH).0),
                 ..Default::default()
             });
-            let Ok(h) = CreateWindowExW(WS_EX_TOPMOST, class.ptr(), wide("Practice").ptr(), WS_OVERLAPPEDWINDOW | WS_VISIBLE, 60, 60, 640, 460, None, None, Some(module.into()), None) else { return };
+            let Ok(h) = CreateWindowExW(
+                WS_EX_TOPMOST,
+                class.ptr(),
+                wide("Practice").ptr(),
+                WS_OVERLAPPEDWINDOW | if quiet { WINDOW_STYLE(0) } else { WS_VISIBLE },
+                60,
+                60,
+                640,
+                460,
+                None,
+                None,
+                Some(module.into()),
+                None,
+            ) else {
+                return;
+            };
             let add = |kind: &str, name: &str, style: u32, id: i32, x: i32, y: i32, w: i32, t: i32| {
                 let _ = CreateWindowExW(
                     WINDOW_EX_STYLE(0),
@@ -102,7 +125,11 @@ mod imp {
                 add("BUTTON", n, style, *id, 10 + i as i32 * 86, 270, 80, 30);
             }
             add("STATIC", "Not yet", 0, 120, 10, 330, 300, 20);
-            let _ = SetForegroundWindow(h);
+            if quiet {
+                let _ = ShowWindow(h, SW_SHOWNOACTIVATE);
+            } else {
+                let _ = SetForegroundWindow(h);
+            }
             let mut m = MSG::default();
             while GetMessageW(&mut m, None, 0, 0).as_bool() {
                 let _ = TranslateMessage(&m);

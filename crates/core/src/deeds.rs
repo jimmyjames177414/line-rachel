@@ -4,13 +4,13 @@
 use crate::prompt::clean;
 use crate::screen::{host_of, Item, Role, Screen, Window};
 use crate::step::Step;
-use crate::world::Moved;
+use crate::world::{Dark, Moved};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Setting {
     Volume(u8),
     Muted(bool),
-    Dark(bool),
+    Dark(Dark),
 }
 
 #[derive(Clone)]

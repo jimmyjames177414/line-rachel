@@ -298,7 +298,10 @@ impl Hands for Pc {
     fn set_muted(&mut self, _: bool) -> Result<(), Slip> {
         Ok(())
     }
-    fn set_dark(&mut self, _: bool) -> Result<(), Slip> {
+    fn dark(&mut self) -> Result<Dark, Slip> {
+        Err(Slip::Failed("not in a picture".into()))
+    }
+    fn set_dark(&mut self, _: Dark) -> Result<(), Slip> {
         Ok(())
     }
     fn apps(&mut self) -> Vec<String> {
@@ -355,6 +358,12 @@ impl Human for Pc {
         self.ev(Ev::Key("F9", false));
         self.ev(Ev::Tell(Who::Nobody, "That is a yes.".into()));
         Answer::Yes(Consent::from_a_key())
+    }
+    fn my_turn(&mut self) -> bool {
+        false
+    }
+    fn let_go(&mut self) -> bool {
+        false
     }
     fn stopped(&mut self) -> bool {
         self.stopped
