@@ -1,7 +1,9 @@
 //! touches: windows
 //! Small helpers for calls into Windows.
+pub mod camera;
 pub mod codex;
 pub mod eyes;
+pub mod finder;
 pub mod hands;
 pub mod keys;
 pub mod mic;

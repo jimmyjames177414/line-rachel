@@ -2,7 +2,7 @@
 <p align="center"><b>Say it, and Line Rachel does it on your Windows PC. She says "done" only after she has looked.</b></p>
 <p align="center"><img src="docs/pictures/hero.gif" width="760" alt="Somebody holds F9 and says: Write a thank-you note to Anna and save it. In a dark panel at the bottom of the screen is Line Rachel, a woman with curly hair, drawn with one white line. Her line runs out of the drawing, goes around the text field, and the note appears in it. Then it circles the button Save. A green tick grows out of the line, and she says: I saved thank-you.docx at 9:14 AM. I checked the file."></p>
 <p align="center"><b>For everybody who would rather say it than click it, who wants to be shown where things are, or who wants an AI that asks first.</b></p>
-<p align="center"><sub>Windows 11. Written in Rust. The two programs are under 3 MB together, without the speech files.</sub></p>
+<p align="center"><sub>Windows 11. Written in Rust. The two programs are about 11 MB together, without the speech files.</sub></p>
 
 Hold **F9** and say what you want, or tap **F9** and type it. Her line runs across your screen to the button that comes next, *before* it is pressed. When the job is over, she tells you whether it was checked, and how.
 
@@ -38,7 +38,7 @@ In this mode she can't press anything herself, whatever the AI answers. That isn
 
 A price, a button without a name, words such as delete or send, a language she can't judge: she stops and asks, and a ring shows the button she means. **Yes: hold F9 until the bar is full. No: tap F9.**
 
-A voice can never say yes. Not yours, not one from a video. A key press that another program sends doesn't count either: it takes a finger on a key.
+A voice can never say yes. Not yours, not one from a video. A raised hand can't either. A key press that another program sends doesn't count either: it takes a finger on a key.
 
 ### "Undo that"
 
@@ -63,6 +63,12 @@ One file at a time, only between your own folders, and never over a file that is
 <img src="docs/pictures/other-windows.gif" width="640" alt="A letter to Anna is open and ends with: My train gets in at. Behind it, mostly covered, is a window called My trip. Somebody says: Put in when my train arrives. It's in the other window. The panel says: Reading My trip. That window stays where it is. Then the line circles the letter, and 2:05 PM on Friday appears in it. Line Rachel says: Done at 9:14 AM. I checked Letter: it holds 2:05 PM on Friday.">
 
 "Put in when my train arrives. It's in the other window." She can look at every open window, also behind others and on another screen, read one where it is, or bring it to the front. She presses and types only in the window you can see. [How that works](docs/details.md#other-windows).
+
+### Raise a hand, and she listens
+
+With a camera you can talk without touching anything. Raise an open hand, say what you want, and lower it. **As long as your hand is up, she listens.** It does what holding F9 does, and F9 still works.
+
+It is off until you switch it on: click the icon by the clock and choose **Raise a hand to talk (camera)**. Then the camera is on all the time, and so is its light. Each picture is looked at on your PC and forgotten. None is saved, and none is sent to anybody, not even to the AI. [What counts as a raised hand](docs/details.md#raise-a-hand).
 
 ### You can use her without looking
 
@@ -110,6 +116,7 @@ flowchart LR
 
 - **Your voice stays on your PC.** Speech becomes text here. The AI gets that text and a list of the buttons and texts in the window in front. When a task is about another window, it also gets the titles of your open windows and the text of the one it needs, and the panel says which one is being read. When a name fits several programs or files, it also gets the names of those programs or the endings of those files. **It never gets sound.**
 - **A picture only when it takes one.** When names and texts can't answer you, such as what a chart shows or which colour something has, the AI can ask for a picture. It gets one window, never the whole screen, and the panel says which one. Password fields, and texts that look like a key or a card number, are painted black first. It goes along with one question only, and [isn't kept](docs/details.md#pictures). `"pictures": false` in the settings turns this off.
+- **The camera is off until you switch it on.** Then it only looks for a raised hand, on your PC. Pictures of you are never saved or sent. When the PC is locked, the camera is off. A raised hand opens the microphone and can't do anything else: it never says yes, and it never stops a task.
 - **She doesn't look at banks and password managers**, takes no picture of them, leaves them off the list of open windows, and she never types into password fields.
 - **Pages can't give her orders.** After she has read a page, a mail or a document, or looked at a picture, she asks before she acts anywhere else, unless you named that program or site yourself.
 - **Rules only add questions.** The rules are plain code and are read before every step the AI plans. A rule can add a question and never take one away.
@@ -126,6 +133,7 @@ An app that doesn't claim what it hasn't checked needs a README like that, too.
 - "Undo that" knows only the last task, and only until the app closes. She can't take back presses, shortcuts, opened programs or a message that was sent. An old text that was written over comes back only in plain fields: in a page with formatting she can take out what she added at the end, and nothing else.
 - No blind person has tried it yet. It was tested beside one screen reader, NVDA, on a test machine.
 - It has not been tried with two screens or with a scaled screen.
+- A raised hand has to be open and point up, within about two metres of the camera. In our test with photos of other people, 9 of 10 raised hands were found in a single look. A hand on your cheek or your neck can look like one. Then she listens until it is gone, and **takes what she heard for a task**, also when you were talking to somebody in the room. The two notes and the panel tell you. Looking costs the PC a little all the time: on ours, about a quarter of one of its 20 cores.
 - She doesn't listen for her name. She understands English and Chinese and speaks English. Other alphabets are read by the voice Windows has.
 - The app doesn't update by itself, and the setup isn't signed.
 
@@ -160,7 +168,8 @@ More about [files](docs/details.md#files), [Show me](docs/details.md#show-me), [
 | `scripts/setup.iss` | The setup file. `scripts/try-setup.ps1` tries it on GitHub's machine |
 | `scripts/pictures` | Makes the pictures on this page again, without opening a window: `scripts/pictures/make.sh` |
 | `crates/core/src/aloud.rs`, `src/win/voice.rs` | What she says, written for the ear, and her voice |
-| `look` | Rachel's drawing as numbers, and ten seconds of her voice |
+| `crates/core/src/raise.rs`, `src/lookout.rs` | What a raised hand is, and who watches for it. `tests/hands` has drawn hands to try it on |
+| `look` | Rachel's drawing as numbers, ten seconds of her voice, and the two small models that find a hand |
 
 The first line of every source file of the app says what it may touch, such as `files` or `internet`. A test fails when a file reaches further than that.
 

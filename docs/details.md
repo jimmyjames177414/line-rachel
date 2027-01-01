@@ -55,6 +55,22 @@ After each press the AI gets the new list of buttons, at most 20 times. It ends 
 
 "Circle the total", "highlight the part about opening hours": her line goes around it, follows it when you scroll, and leaves after twelve seconds, with Esc, or when the window changes. It works for everything in the window in front that has a name or a text.
 
+## Raise a hand
+
+Switch it on with **Raise a hand to talk (camera)** in the menu of the icon by the clock, or with `"raise_hand": true` in the settings. The panel says which camera is on.
+
+- **What counts:** an open hand, the palm or the back of it, with the fingers up. It takes about half a second. Two notes up tell you that she listens.
+- **When it ends:** the hand is down, or a fist, for most of a second. While you talk it may lean and move. What was heard is then done, as if you had let go of F9. That also holds when you raised your hand without meaning it, so switch this off when you talk with somebody in the room.
+- **What doesn't count:** a hand that holds a phone or a cup, points, or shows a thumb. A hand that was there when the camera started has to go away first. After a minute she stops listening and does nothing with what she heard. If a poster with a raised hand hangs in view, turn the camera: every time somebody walks past it, it counts as a new one.
+- **While she works on something it does nothing.** It doesn't stop her, and when she asks for a yes, only the key counts. To stop her, press Esc or hold F9.
+- **In a call it does nothing.** As long as another program on this PC is using the microphone, she leaves your hand alone and the panel says so once. If a call begins while your hand is up, she does nothing with what she heard. F9 works.
+- **Other programs can use the same camera** at the same time. She never takes it for herself.
+- **Which camera:** one that is plugged in goes before the one in the PC, and both before one that a program makes up, such as for streaming. For another one, put a part of its name in the settings, `"camera": "Logitech"`, and start the app again.
+- **If the camera goes away** while your hand is up, she stops listening and does nothing with what she heard. She looks for a camera again every few seconds.
+- **Your pictures:** they stay in memory until the next one comes. Nothing about them is written down, not even that a hand was up.
+
+`talk-it-done-desktop hand` in a terminal watches for 15 seconds and says when your hand is up. It opens no microphone. `talk-it-done-desktop hand picture.jpg` says what it sees in a picture.
+
 ## Without looking
 
 | You hear | It means |

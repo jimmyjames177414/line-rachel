@@ -5,6 +5,7 @@
 //! talk-it-done-desktop windows         prints the list of open windows, the way the model gets it when it asks
 //! talk-it-done-desktop hear <file>     prints the words in a WAV file (16 kHz, 16 bit, one channel)
 //! talk-it-done-desktop say "<words>" [file]  her voice: writes a WAV file, and prints what the app itself hears in it
+//! talk-it-done-desktop hand [picture]  says if there is a raised hand in a picture; without one it watches the camera for 15 seconds
 //! talk-it-done-desktop key <service>   reads a key from the input and keeps it in Windows' Credential Manager
 //! talk-it-done-desktop check           says what is ready and what is missing
 #![cfg_attr(windows, windows_subsystem = "windows")]
@@ -18,7 +19,7 @@ fn main() {
 fn main() -> std::process::ExitCode {
     use line_core::screen::{place, Place};
     use std::process::ExitCode;
-    use talk_it_done_desktop::{app, models::Brain, settings::Settings, win};
+    use talk_it_done_desktop::{app, lookout, models::Brain, settings::Settings, win};
     use windows::Win32::System::Console::{AttachConsole, ATTACH_PARENT_PROCESS};
     use windows::Win32::UI::HiDpi::{SetProcessDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2};
     use windows::Win32::UI::WindowsAndMessaging::{MessageBoxW, MB_ICONWARNING, MB_OK};
@@ -63,6 +64,7 @@ fn main() -> std::process::ExitCode {
             say(Ok(line_core::prompt::windows(&shown, private.len())))
         }
         Some("hear") => say(hear(&word)),
+        Some("hand") => say(Settings::load().and_then(|s| lookout::report(&s.camera, &s.voice_folder(), &word))),
         Some("key") if matches!(word.as_str(), "anthropic" | "openai") => {
             println!("Paste the key and press Enter. An empty line removes it.");
             let mut k = String::new();
@@ -80,13 +82,17 @@ fn main() -> std::process::ExitCode {
                 line("stop program", win::stop::Stops::start().map(|_| ())),
                 line("hearing", win::mic::Ear::new(&s.voice_folder()).map(|_| ())),
                 line("her voice", win::voice::Voice::ready(&s.voice_folder()).map(|_| ())),
+                match s.raise_hand {
+                    true => format!("raising a hand: {}", lookout::ready(&s.camera, &s.voice_folder()).map(|c| format!("ready, with {c}")).unwrap_or_else(|e| e)),
+                    false => "raising a hand: switched off".into(),
+                },
                 line("AI", Brain::new(s.model.clone()).ready()),
                 format!("programs in the Start menu: {}", win::system::apps().len()),
             ]
             .join("\n")
         })),
         Some("say") => say(voice(&word, args.get(2))),
-        Some(_) => say(Err("I know: do, look, windows, hear, say, key, check".into())),
+        Some(_) => say(Err("I know: do, look, windows, hear, say, hand, key, check".into())),
     }
 }
 

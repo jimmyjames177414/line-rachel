@@ -8,6 +8,8 @@ pub mod diary;
 #[cfg(windows)]
 pub mod files;
 #[cfg(windows)]
+pub mod lookout;
+#[cfg(windows)]
 pub mod models;
 #[cfg(windows)]
 pub mod pc;

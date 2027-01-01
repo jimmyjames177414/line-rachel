@@ -1,16 +1,18 @@
 //! touches: windows, microphone, files, programs
 //! Hears him while the key is down, and turns it into words on this PC. No sound leaves it.
 //! The speech engine is sherpa-onnx 2.0.4, loaded from the "voice" folder only when it is there.
+use super::eyes::program;
 use super::{wide, Owned};
 use serde::Deserialize;
 use std::ffi::{c_char, c_void, CStr, CString};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
-use windows::core::{s, PCSTR};
+use windows::core::{s, Interface, PCSTR};
 use windows::Win32::Foundation::{HMODULE, WAIT_OBJECT_0};
 use windows::Win32::Media::Audio::*;
+use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CoUninitialize, CLSCTX_ALL, COINIT_MULTITHREADED};
 use windows::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryExW, LOAD_WITH_ALTERED_SEARCH_PATH};
-use windows::Win32::System::Threading::{CreateEventW, WaitForSingleObject};
+use windows::Win32::System::Threading::{CreateEventW, GetCurrentProcessId, WaitForSingleObject};
 
 pub const RATE: u32 = 16_000;
 const PIECE: usize = RATE as usize / 20;
@@ -68,6 +70,37 @@ pub fn record(mut go_on: impl FnMut() -> bool, mut each: impl FnMut(&[f32])) -> 
         LOUD.store(0, Relaxed);
         Ok(())
     }
+}
+
+/// Another program that records right now, such as one he is in a call with. Its file name. When Windows doesn't answer at
+/// all, there may be one, too.
+pub fn taken_by() -> Option<String> {
+    let look = || unsafe {
+        let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+        let r = recording();
+        CoUninitialize();
+        r
+    };
+    // On a thread of its own, because this one may belong to a window.
+    std::thread::scope(|s| s.spawn(look).join()).ok().and_then(Result::ok).unwrap_or_else(|| Some(SOMEBODY.into()))
+}
+const SOMEBODY: &str = "another program";
+unsafe fn recording() -> windows::core::Result<Option<String>> {
+    let all: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)?;
+    let mics = all.EnumAudioEndpoints(eCapture, DEVICE_STATE_ACTIVE)?;
+    for i in 0..mics.GetCount()? {
+        // A single microphone that doesn't answer is passed over.
+        let Ok(list) = mics.Item(i).and_then(|m| m.Activate::<IAudioSessionManager2>(CLSCTX_ALL, None)).and_then(|m| m.GetSessionEnumerator()) else { continue };
+        for n in 0..list.GetCount().unwrap_or(0) {
+            let Ok(one) = list.GetSession(n).and_then(|s| s.cast::<IAudioSessionControl2>()) else { continue };
+            let pid = one.GetProcessId().unwrap_or(0);
+            if one.GetState() == Ok(AudioSessionStateActive) && pid != 0 && pid != GetCurrentProcessId() {
+                let name = program(pid).0;
+                return Ok(Some(if name.is_empty() { SOMEBODY.into() } else { name }));
+            }
+        }
+    }
+    Ok(None)
 }
 
 // ---- from sound to words. The layout below is that of version 2.0.4 and no other, so the version is checked first.
@@ -151,14 +184,19 @@ pub(super) fn folder_with(root: &Path, file: &str, deep: u8) -> Option<PathBuf> 
     std::fs::read_dir(root).ok()?.flatten().filter(|e| e.path().is_dir()).find_map(|e| folder_with(&e.path(), file, deep - 1))
 }
 
+const ENGINE: &str = "sherpa-onnx-c-api.dll";
+/// What the engine, and the part that looks for hands, run their models with. A second time it is the same one.
+pub(super) fn runtime(voice: &Path) -> Result<HMODULE, String> {
+    let engine = folder_with(voice, ENGINE, 4).ok_or("the voice pack isn't installed")?;
+    // Windows has an older onnxruntime.dll of its own. Loading by full path takes the one beside the engine.
+    unsafe { LoadLibraryExW(wide(&engine.join("onnxruntime.dll").to_string_lossy()).ptr(), None, LOAD_WITH_ALTERED_SEARCH_PATH).map_err(|e| format!("onnxruntime.dll did not load: {}", e.message())) }
+}
 /// Loads the engine for hearing and for speaking. A second time it is the same one.
 pub(super) fn engine(voice: &Path) -> Result<HMODULE, String> {
-    let engine = folder_with(voice, "sherpa-onnx-c-api.dll", 4).ok_or("the voice pack isn't installed")?;
+    runtime(voice)?;
+    let engine = folder_with(voice, ENGINE, 4).ok_or("the voice pack isn't installed")?;
     unsafe {
-        // Windows has an older onnxruntime.dll of its own. Loading by full path takes the one beside the engine.
-        LoadLibraryExW(wide(&engine.join("onnxruntime.dll").to_string_lossy()).ptr(), None, LOAD_WITH_ALTERED_SEARCH_PATH).map_err(|e| format!("onnxruntime.dll did not load: {}", e.message()))?;
-        let m = LoadLibraryExW(wide(&engine.join("sherpa-onnx-c-api.dll").to_string_lossy()).ptr(), None, LOAD_WITH_ALTERED_SEARCH_PATH)
-            .map_err(|e| format!("the speech engine did not load: {}", e.message()))?;
+        let m = LoadLibraryExW(wide(&engine.join(ENGINE).to_string_lossy()).ptr(), None, LOAD_WITH_ALTERED_SEARCH_PATH).map_err(|e| format!("the speech engine did not load: {}", e.message()))?;
         let version: unsafe extern "C" fn() -> P = call(m, s!("SherpaOnnxGetVersionStr"))?;
         let v = CStr::from_ptr(version()).to_string_lossy().to_string();
         if v != VERSION {

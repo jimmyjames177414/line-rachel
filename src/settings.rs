@@ -9,6 +9,11 @@ pub struct Settings {
     /// Hold it to talk, tap it to type. F1 to F24, "Pause", "Scroll Lock", "Right Ctrl" or "Right Alt".
     pub talk_key: String,
     pub model: Model,
+    /// A hand raised in front of the camera does what holding the talk key does: as long as it is up, he is listened to. It never
+    /// says yes. The pictures are looked at on this PC and then forgotten.
+    pub raise_hand: bool,
+    /// A part of the camera's name. Empty: one that is plugged in, and else the one in the PC.
+    pub camera: String,
     /// Says its answers aloud.
     pub speak: bool,
     /// She may take a picture of a window and show it to the AI when a task needs one. Never of a bank or a password manager.
@@ -33,7 +38,7 @@ pub struct Model {
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { talk_key: "F9".into(), model: Model::default(), speak: true, pictures: true, rachel: true, voice: String::new() }
+        Settings { talk_key: "F9".into(), model: Model::default(), raise_hand: false, camera: String::new(), speak: true, pictures: true, rachel: true, voice: String::new() }
     }
 }
 impl Default for Model {
@@ -65,6 +70,13 @@ impl Settings {
             }
             Err(e) => Err(format!("{} can't be read: {e}", f.display())),
         }
+    }
+    /// Changes one thing in the file as it is now, and keeps the other settings.
+    pub fn keep_raise_hand(on: bool) -> Result<(), String> {
+        let s = Settings { raise_hand: on, ..Settings::load()? };
+        // First beside it, so that there is never half a file.
+        let new = file().with_extension("new");
+        std::fs::write(&new, serde_json::to_string_pretty(&s).unwrap_or_default()).and_then(|_| std::fs::rename(&new, file())).map_err(|e| format!("{} can't be written: {e}", file().display()))
     }
     pub fn voice_folder(&self) -> PathBuf {
         if self.voice.is_empty() {

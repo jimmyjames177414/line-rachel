@@ -1,27 +1,35 @@
 //! touches: windows
-//! The small icon by the clock: type a task, open the settings, quit.
+//! The small icon by the clock: type a task, switch the camera on and off, open the settings, quit.
 use super::{typebox, wide, Wide};
+use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
 use std::sync::mpsc::Sender;
 use std::sync::OnceLock;
 use windows::Win32::Foundation::{CloseHandle, GetLastError, ERROR_ALREADY_EXISTS, HWND, LPARAM, LRESULT, POINT, WPARAM};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Threading::CreateMutexW;
-use windows::Win32::UI::Shell::{Shell_NotifyIconW, NIF_ICON, NIF_MESSAGE, NIF_TIP, NIM_ADD, NIM_DELETE, NOTIFYICONDATAW};
+use windows::Win32::UI::Shell::{Shell_NotifyIconW, NIF_ICON, NIF_MESSAGE, NIF_TIP, NIM_ADD, NIM_DELETE, NIM_MODIFY, NOTIFYICONDATAW};
 use windows::Win32::UI::WindowsAndMessaging::*;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Pick {
     Type,
+    Hand,
     Settings,
     Quit,
 }
 static TO: OnceLock<Sender<Pick>> = OnceLock::new();
+/// There is a mark beside "Raise a hand to talk".
+static HAND: AtomicBool = AtomicBool::new(false);
 const CALL: u32 = WM_APP + 9;
 /// Setup looks for these three names in `scripts/setup.iss`: the window it asks to quit, the sign that a copy still runs, and
 /// the message of a copy that could not start.
 const WINDOW: &str = "TalkItDoneTray";
 pub const NO_START: &str = "Talk It Done Desktop can't start";
+#[cfg(not(feature = "practice"))]
 const RUNNING: &str = "talk-it-done-desktop-running";
+/// A copy for practice may run beside the real one.
+#[cfg(feature = "practice")]
+const RUNNING: &str = "talk-it-done-desktop-practice";
 
 /// Marks that a copy runs. Not true: another one does already.
 pub fn only_copy() -> bool {
@@ -40,9 +48,10 @@ pub fn only_copy() -> bool {
 unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
     if m == CALL && matches!(l.0 as u32, WM_RBUTTONUP | WM_LBUTTONUP | WM_CONTEXTMENU) {
         if let Ok(menu) = CreatePopupMenu() {
-            let words: [(usize, Wide); 3] = [(1, wide("Type a task")), (2, wide("Settings")), (3, wide("Quit"))];
+            let words: [(usize, Wide); 4] = [(1, wide("Type a task")), (4, wide("Raise a hand to talk (camera)")), (2, wide("Settings")), (3, wide("Quit"))];
             for (id, t) in &words {
-                let _ = AppendMenuW(menu, MF_STRING, *id, t.ptr());
+                let mark = if *id == 4 && HAND.load(SeqCst) { MF_CHECKED } else { MF_UNCHECKED };
+                let _ = AppendMenuW(menu, MF_STRING | mark, *id, t.ptr());
             }
             let mut p = POINT::default();
             let _ = GetCursorPos(&mut p);
@@ -53,6 +62,7 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
                 1 => Some(Pick::Type),
                 2 => Some(Pick::Settings),
                 3 => Some(Pick::Quit),
+                4 => Some(Pick::Hand),
                 _ => None,
             };
             if let (Some(p), Some(to)) = (what, TO.get()) {
@@ -86,9 +96,7 @@ impl Tray {
             d.uFlags = NIF_ICON | NIF_MESSAGE | NIF_TIP;
             d.uCallbackMessage = CALL;
             d.hIcon = LoadIconW(None, IDI_APPLICATION).unwrap_or_default();
-            for (o, c) in d.szTip.iter_mut().zip(tip.encode_utf16().take(127)) {
-                *o = c;
-            }
+            put(&mut d, &tip);
             let _ = Shell_NotifyIconW(NIM_ADD, &d);
             let _ = tx.send(h.0 as isize);
             let mut m = MSG::default();
@@ -98,6 +106,21 @@ impl Tray {
             }
         });
         Tray(rx.recv().unwrap_or(0))
+    }
+    /// What it says when the mouse is over it, and whether the camera is switched on.
+    pub fn say(&self, tip: &str, hand: bool) {
+        HAND.store(hand, SeqCst);
+        unsafe {
+            let mut d = icon(HWND(self.0 as *mut _));
+            d.uFlags = NIF_TIP;
+            put(&mut d, tip);
+            let _ = Shell_NotifyIconW(NIM_MODIFY, &d);
+        }
+    }
+}
+fn put(d: &mut NOTIFYICONDATAW, tip: &str) {
+    for (o, c) in d.szTip.iter_mut().zip(tip.encode_utf16().take(127)) {
+        *o = c;
     }
 }
 fn icon(h: HWND) -> NOTIFYICONDATAW {

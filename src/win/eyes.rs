@@ -128,7 +128,7 @@ pub fn title_of(h: HWND) -> String {
 }
 
 /// The program's file name and whether it has more rights than we do. No answer counts as more rights.
-fn program(pid: u32) -> (String, bool) {
+pub(super) fn program(pid: u32) -> (String, bool) {
     unsafe {
         let Ok(p) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) else { return (String::new(), true) };
         let p = Owned(p);
