@@ -184,6 +184,8 @@ At first she uses the [Codex](https://github.com/openai/codex) program you are s
 | `openai` | OpenAI, or any service that speaks its language | The model's `name`, maybe a `url`, and a key: `talk-it-done-desktop key openai` |
 | `openai` with `"url": "http://127.0.0.1:11434/v1"` | A model on your own PC, such as Ollama | The model's `name`; no key |
 
+If you wrote an `AGENTS.md` of your own for Codex, Codex reads it here, too. So a letter may come out signed with your name.
+
 Keys are kept in Windows' Credential Manager, not in the settings file.
 
 **Without any AI** she knows: open a program or a well-known site, volume, mute, dark and light mode, the time, and "undo that".
