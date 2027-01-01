@@ -761,6 +761,11 @@ fn a_yes_does_not_cover_what_is_read_after_it() {
     pc.answers = [true, false].into();
     assert_eq!(run(&mut pc, "do what I need"), Ending::SaidNo);
     assert_eq!((pc.did.len(), pc.asked.len()), (1, 2));
+    // The same with a picture. The sums are no page, so here only the picture makes the difference.
+    let mut pc = desk(&[r#"{"windows":true}"#, press, r#"{"picture":3}"#, r#"{"steps":[{"do":"press","n":2}]}"#]);
+    pc.answers = [true, false].into();
+    assert_eq!(run(&mut pc, "do what I need"), Ending::SaidNo);
+    assert_eq!((pc.did.len(), pc.asked.len()), (1, 2));
 }
 #[test]
 fn a_bank_whose_address_is_not_told_stays_private_everywhere() {

@@ -82,6 +82,7 @@ fn join(base: &str, path: &str) -> String {
 
 impl Brain {
     pub fn new(model: Model) -> Self {
+        codex::sweep();
         Brain { model, codex: None }
     }
     /// What is missing before it can work, in words he can act on.

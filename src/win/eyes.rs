@@ -3,7 +3,8 @@
 //! program that does not answer can't hang the app.
 use super::shot::{self, Shot};
 use super::{now_ms, text, Owned};
-use line_core::screen::{in_view, is_browser, page_of, place, Item, Listed, Place, Role, Screen, Stands, Window, MOST_VALUE, WINDOWS_CUTS};
+use line_core::gate::looks_secret;
+use line_core::screen::{hidden_between, in_view, is_browser, page_of, Item, Listed, Role, Screen, Stands, Window, MOST_VALUE, WINDOWS_CUTS};
 use line_core::world::Picture;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::SeqCst};
@@ -26,7 +27,7 @@ const MOST_FOUND: i32 = 4000;
 const TO_USE: (usize, usize) = (120, 60);
 const TO_READ: (usize, usize) = (120, 600);
 /// For a picture everything has to be looked through that could be private.
-const TO_HIDE: (usize, usize) = (1000, 2000);
+const TO_HIDE: (usize, usize) = (usize::MAX, usize::MAX);
 
 /// What lives on the reading thread.
 pub struct Desk {
@@ -237,6 +238,16 @@ fn holds_formatting(multiline: bool, class: &str) -> bool {
     c.contains("rich") || multiline && !(c == "edit" || c.contains(".edit.") || c == "textbox")
 }
 
+/// The part of a long text that can be seen right now.
+fn in_sight(e: &IUIAutomationElement) -> Option<String> {
+    unsafe {
+        let p: IUIAutomationTextPattern = e.GetCurrentPatternAs(UIA_TextPatternId).ok()?;
+        let parts = p.GetVisibleRanges().ok()?;
+        let all: windows::core::Result<Vec<String>> = (0..parts.Length().ok()?).map(|n| parts.GetElement(n)?.GetText(MOST_VALUE as i32).map(say)).collect();
+        Some(all.ok()?.join("\n")).filter(|t| !t.trim().is_empty())
+    }
+}
+
 /// The text of an editor that has no plain value.
 fn long_text(e: &IUIAutomationElement) -> Option<String> {
     unsafe {
@@ -281,30 +292,22 @@ impl Desk {
         Ok(Screen { window: w, items, cut })
     }
 
-    /// `was`: the window as it was read. The picture comes between two readings, so what is private is found where it was and
-    /// where it is now, and a page that turned into a bank meanwhile is seen.
-    pub fn shot(&mut self, was: &Screen) -> Result<Shot, String> {
-        let id = was.window.id;
-        let mut shot = shot::of(handle(id))?;
-        if shot.empty() {
-            return Err("it came out empty. The program may keep itself out of pictures, or draw nothing while other windows cover it".into());
+    /// The picture comes between two readings that look for what is private, and is only used when both say the same.
+    pub fn shot(&mut self, id: u64) -> Result<Shot, String> {
+        let mut before = self.all_of(id, TO_HIDE)?;
+        let mut why = "";
+        for _ in 0..4 {
+            let mut shot = shot::of(handle(id))?;
+            let after = self.all_of(id, TO_HIDE)?;
+            match hidden_between(&before, &after) {
+                Ok(_) if shot.empty() => return Err("it came out empty. The program may keep itself out of pictures, or draw nothing while other windows cover it".into()),
+                Ok(places) => return shot.hide(&places).map(|_| shot),
+                Err(e) => why = e,
+            }
+            before = after;
+            std::thread::sleep(Duration::from_millis(150));
         }
-        let now = self.all_of(id, TO_HIDE)?;
-        if now.window.page != was.window.page || place(&now.window) == Place::Secret {
-            return Err("another page came up at that moment. Try it once more".into());
-        }
-        let fields = self.passwords(id).map_err(|e| format!("Windows says: {}", e.message()))?;
-        shot.hide(&[was.hidden(), now.hidden(), fields].concat())?;
-        Ok(shot)
-    }
-
-    /// Where the password fields are, also those that a long list leaves out.
-    fn passwords(&self, id: u64) -> windows::core::Result<Vec<(i32, i32, i32, i32)>> {
-        unsafe {
-            let secret = self.uia.CreatePropertyCondition(UIA_IsPasswordPropertyId, &VARIANT::from(true))?;
-            let all = self.uia.ElementFromHandle(handle(id))?.FindAll(TreeScope_Descendants, &secret)?;
-            (0..all.Length()?).map(|n| all.GetElement(n)?.CurrentBoundingRectangle().map(|r| (r.left, r.top, r.right - r.left, r.bottom - r.top))).collect()
-        }
+        Err(why.into())
     }
 
     /// The address a browser window shows, without reading the page.
@@ -355,6 +358,8 @@ impl Desk {
         let found = root.FindAllBuildCache(TreeScope_Descendants, &both, &ask)?;
         let all = found.Length()?;
         let browser = is_browser(&w.app);
+        // Nothing is left out because it is no use to the AI.
+        let all_of_it = most == TO_HIDE;
         let (mut acts, mut texts, mut n, mut cut) = (0usize, 0usize, 0u32, all > MOST_FOUND);
         let mut out: Vec<Item> = vec![];
         let mut pages: Vec<String> = vec![];
@@ -369,7 +374,8 @@ impl Desk {
             }
             let invoke = yes(get(UIA_IsInvokePatternAvailablePropertyId));
             let role = role_of(kind);
-            if role == Role::Other && !invoke {
+            let password = yes(get(UIA_IsPasswordPropertyId));
+            if role == Role::Other && !invoke && !password {
                 continue;
             }
             let r: RECT = e.CachedBoundingRectangle()?;
@@ -383,7 +389,7 @@ impl Desk {
                 name = words(get(UIA_HelpTextPropertyId));
             }
             let name = name.trim().to_string();
-            if role == Role::Text && (name.is_empty() || name == last_name) {
+            if role == Role::Text && (name.is_empty() || name == last_name) && !all_of_it {
                 continue;
             }
             if role == Role::Text {
@@ -399,8 +405,7 @@ impl Desk {
                 }
                 acts += 1;
             }
-            let Some(key) = key_of(&e) else { continue };
-            let password = yes(get(UIA_IsPasswordPropertyId));
+            let Some(key) = key_of(&e).or(all_of_it.then(String::new)) else { continue };
             let on = if yes(get(UIA_IsTogglePatternAvailablePropertyId)) {
                 number(get(UIA_ToggleToggleStatePropertyId)).map(|s| s == ToggleState_On.0)
             } else if matches!(role, Role::Choice | Role::Tab | Role::Item) && yes(get(UIA_IsSelectionItemPatternAvailablePropertyId)) {
@@ -408,7 +413,7 @@ impl Desk {
             } else {
                 None
             };
-            let value = if password || role == Role::Text {
+            let mut value: Option<String> = if password || role == Role::Text {
                 None
             } else if yes(get(UIA_IsValuePatternAvailablePropertyId)) {
                 let v = words(get(UIA_ValueValuePropertyId));
@@ -421,6 +426,11 @@ impl Desk {
                 None
             }
             .map(|v| v.chars().take(MOST_VALUE).collect());
+            // What he sees of a long text may lie far below its beginning. A terminal has nothing but such a text.
+            let long = matches!(role, Role::Field | Role::Text) && yes(get(UIA_IsTextPatternAvailablePropertyId));
+            if all_of_it && long && !password && !value.as_deref().is_some_and(looks_secret) {
+                value = in_sight(&e).or(value);
+            }
             let hwnd = HWND(e.CachedNativeWindowHandle()?.0);
             let multiline = kind == UIA_DocumentControlTypeId
                 || words(get(UIA_AriaPropertiesPropertyId)).contains("multiline=true")
@@ -612,13 +622,13 @@ pub fn read(r: &Reader, w: &Window) -> Result<Screen, String> {
     Err("the browser doesn't tell what is on its page while other windows cover it. Bring it to the front first".into())
 }
 
-/// How a window looks that was just read. It may lie behind others.
+/// How a window looks. It may lie behind others.
 pub fn picture(r: &Reader, of: &Screen) -> Result<Picture, String> {
     if !still(handle(of.window.id), &of.window) {
         return Err("it is gone".into());
     }
-    let of = of.clone();
-    r.run(8000, move |d| d.shot(&of)?.picture()).and_then(|x| x)
+    let id = of.window.id;
+    r.run(8000, move |d| d.shot(id)?.picture()).and_then(|x| x)
 }
 
 /// Windows gives the number of a closed window to a new one some day.

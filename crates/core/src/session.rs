@@ -7,7 +7,7 @@ use crate::gate::{judge, leaves, others_text, warning, Facts, Rule, Spot, Verdic
 use crate::prompt;
 use crate::proof::{earlier, settle, upper, Check, Outcome, Reading};
 use crate::reply::{self, Hint, Reply};
-use crate::screen::{host_of, place, Item, Listed, Place, Screen, Window};
+use crate::screen::{host_of, may_be_seen, place, Item, Listed, Place, Screen, Window};
 use crate::step::Step;
 use crate::world::{folder_of, last_part, Answer, Crossing, Mood, Moved, Picture, Said, Slip, Viewer, World};
 
@@ -908,7 +908,7 @@ fn forget(talk: &mut [Said], from: &str, instead: &str) {
 /// What is in the window is read first: only that tells whether it is private. Then no picture is taken at all.
 fn take_picture(w: &mut dyn Viewer, of: &Window) -> Result<(Screen, Picture), String> {
     let s = w.peek(of)?;
-    if place(&s.window) == Place::Secret {
+    if !may_be_seen(&s.window) {
         return Err("it is or may be a bank, a payment page or a password manager".into());
     }
     let p = w.picture(&s)?;

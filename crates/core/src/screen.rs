@@ -88,7 +88,9 @@ impl Screen {
     /// Where a picture of this window is painted over: x, y, width, height.
     pub fn hidden(&self) -> Vec<(i32, i32, i32, i32)> {
         let browser = is_browser(&self.window.app);
-        let private = |i: &&Item| i.password || looks_secret(&i.name) || i.value.as_deref().is_some_and(looks_secret) || browser && i.is_a_banks_tab();
+        // What isn't read whole may hold anything.
+        let secret = |i: &Item| i.value.as_deref().is_some_and(looks_secret) || i.role == Role::Field && i.value.is_some() && i.whole().is_none();
+        let private = |i: &&Item| i.password || looks_secret(&i.name) || secret(i) || browser && i.is_a_banks_tab();
         self.items.iter().filter(private).map(|i| i.area).collect()
     }
     pub fn item(&self, n: u32) -> Option<&Item> {
@@ -97,6 +99,27 @@ impl Screen {
     pub fn focus(&self) -> Option<&Item> {
         self.items.iter().find(|i| i.focused)
     }
+}
+
+/// May there be a picture of this window at all? A picture shows more than a list, so a name in the title is enough for a no
+/// in every program that tells no address, not only in the browsers we know.
+pub fn may_be_seen(w: &Window) -> bool {
+    place(w) != Place::Secret && !(w.page.is_none() && names_a_bank(&w.title))
+}
+
+/// A picture was taken between two readings of its window. What is painted over in it, or why nobody may see it.
+pub fn hidden_between(before: &Screen, after: &Screen) -> Result<Vec<(i32, i32, i32, i32)>, &'static str> {
+    if before.window.page != after.window.page || !may_be_seen(&before.window) || !may_be_seen(&after.window) {
+        return Err("another page came up at that moment");
+    }
+    if before.cut || after.cut {
+        return Err("there is too much in it to look through for what is private");
+    }
+    let places = after.hidden();
+    if before.hidden() != places {
+        return Err("something private in it was moving, so it could not be painted over");
+    }
+    Ok(places)
 }
 
 /// How an open window stands on the desk.
@@ -141,7 +164,8 @@ pub enum Place {
     Secret,
 }
 
-const BROWSERS: &[&str] = &["chrome", "msedge", "firefox", "brave", "opera", "vivaldi", "arc", "librewolf", "zen"];
+const BROWSERS: &[&str] =
+    &["chrome", "msedge", "firefox", "brave", "opera", "vivaldi", "arc", "librewolf", "zen", "chromium", "iexplore", "waterfox", "floorp", "palemoon", "comet", "dia", "duckduckgo", "whale"];
 
 pub fn is_browser(app: &str) -> bool {
     BROWSERS.contains(&app)
@@ -229,6 +253,15 @@ pub fn names_a_bank(title: &str) -> bool {
     SECRET_NAMES.iter().copied().chain(hosts).chain(["banking", "credit union"]).any(named)
 }
 
+/// Where a browser keeps passwords and cards itself.
+fn own_secrets(page: &str) -> bool {
+    let p = page.to_lowercase();
+    !is_web(&p) && ["password", "wallet", "logins", "payments", "autofill"].iter().any(|w| p.contains(w))
+}
+fn is_web(url: &str) -> bool {
+    ["https://", "http://", "file://"].iter().any(|s| url.to_lowercase().starts_with(s))
+}
+
 fn secret_host(host: &str) -> bool {
     SECRET_HOSTS.iter().any(|x| host.contains(x)) || SECRET_NAMES.contains(&main_label(host).as_str())
 }
@@ -237,8 +270,7 @@ fn secret_host(host: &str) -> bool {
 /// everything else, then a page of the web, then one of the browser's own.
 pub fn page_of(urls: &[String]) -> Option<String> {
     let of = |ok: &dyn Fn(&str) -> bool| urls.iter().find(|u| ok(u)).cloned();
-    let web = |u: &str| ["https://", "http://", "file://"].iter().any(|s| u.to_lowercase().starts_with(s));
-    of(&|u| web(u) && secret_host(&host_of(u))).or_else(|| of(&web)).or_else(|| of(&|u| u.contains("://") && !u.contains("extension://")))
+    of(&|u| is_web(u) && secret_host(&host_of(u)) || own_secrets(u) && !u.contains("extension://")).or_else(|| of(&is_web)).or_else(|| of(&|u| u.contains("://") && !u.contains("extension://")))
 }
 
 pub fn place(w: &Window) -> Place {
@@ -250,7 +282,7 @@ pub fn place(w: &Window) -> Place {
     const SECRET_TITLES: &[&str] = &["online banking", "password manager", "passwords -", "bitwarden", "1password", "lastpass"];
     // A browser doesn't always tell its address, least of all when it is covered. Then the title has to do.
     let bank_by_title = is_browser(app) && w.page.is_none() && names_a_bank(&title);
-    if has(SECRET_APPS, app) || has(SECRET_TITLES, &title) || secret_host(&host) || bank_by_title {
+    if has(SECRET_APPS, app) || has(SECRET_TITLES, &title) || secret_host(&host) || w.page.as_deref().is_some_and(own_secrets) || bank_by_title {
         return Place::Secret;
     }
     // "Run" by the Start button takes any command.
@@ -403,6 +435,53 @@ mod tests {
         }
         assert!(!private(&w("chrome", "Discover new music", Some("https://music.example/"))), "the address decides when it is known");
         assert!(private(&w("chrome", "Hello", Some("https://www.pnc.com/"))) && private(&w("keepass", "x", None)));
+    }
+    #[test]
+    fn where_a_browser_keeps_passwords_is_private() {
+        for p in ["chrome://password-manager/passwords", "edge://wallet/passwords", "about:logins", "chrome://settings/passwords", "edge://settings/autofill"] {
+            let page = page_of(&["https://news.example/".to_string(), p.to_string()]);
+            assert_eq!(place(&w("msedge", "x", page.as_deref())), Place::Secret, "{p}");
+        }
+        for p in ["https://news.example/how-to-choose-a-password", "chrome://settings/", "about:blank"] {
+            assert_ne!(place(&w("chrome", "x", Some(p))), Place::Secret, "{p}");
+        }
+    }
+    #[test]
+    fn no_picture_of_what_may_be_a_bank_in_any_program() {
+        for t in ["PayPal: balance", "Chase bank"] {
+            assert!(!may_be_seen(&w("somebrowser", t, None)) && place(&w("somebrowser", t, None)) != Place::Secret, "{t}");
+        }
+        assert!(may_be_seen(&w("paint", "Sales.png - Paint", None)) && may_be_seen(&w("chrome", "Discover new music", Some("https://music.example/"))));
+    }
+    #[test]
+    fn a_picture_nobody_can_be_sure_about_is_not_shown() {
+        let it = |value: &str, x: i32| Item {
+            n: 1,
+            key: "k".into(),
+            role: Role::Field,
+            name: "Card".into(),
+            value: Some(value.into()),
+            on: None,
+            enabled: true,
+            focused: false,
+            password: false,
+            multiline: true,
+            rich: false,
+            area: (x, 20, 80, 30),
+        };
+        let s = |items: Vec<Item>| Screen { window: w("chrome", "Shop", Some("https://shop.example/")), items, cut: false };
+        let card = "4111 1111 1111 1111";
+        assert_eq!(hidden_between(&s(vec![it(card, 10)]), &s(vec![it(card, 10)])), Ok(vec![(10, 20, 80, 30)]));
+        assert_eq!(hidden_between(&s(vec![it("hello", 10)]), &s(vec![it("hello", 90)])), Ok(vec![]), "what isn't private may move");
+        assert!(hidden_between(&s(vec![it(card, 10)]), &s(vec![it(card, 11)])).is_err(), "it moved");
+        assert!(hidden_between(&s(vec![]), &s(vec![it(card, 10)])).is_err() && hidden_between(&s(vec![it(card, 10)]), &s(vec![])).is_err(), "it came or went");
+        for cut in [(true, false), (false, true)] {
+            assert!(hidden_between(&Screen { cut: cut.0, ..s(vec![]) }, &Screen { cut: cut.1, ..s(vec![]) }).is_err());
+        }
+        let bank = Screen { window: w("chrome", "Shop", Some("https://www.chase.com/")), ..s(vec![]) };
+        assert!(hidden_between(&s(vec![]), &bank).is_err() && hidden_between(&bank, &s(vec![])).is_err() && hidden_between(&bank, &bank).is_err());
+        // A text that isn't read whole may hold a card number further down, and that part may be the one he sees.
+        assert_eq!(s(vec![it(&"word ".repeat(5000), 10)]).hidden().len(), 1);
     }
     #[test]
     fn a_bank_beside_another_page_counts() {

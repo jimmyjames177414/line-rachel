@@ -7,6 +7,7 @@ use std::io::{BufRead, BufReader, Write};
 use std::os::windows::process::CommandExt;
 use std::path::PathBuf;
 use std::process::{Child, ChildStdin, Command, Stdio};
+use std::sync::atomic::{AtomicU32, Ordering::SeqCst};
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError};
 use std::time::{Duration, Instant};
 
@@ -15,6 +16,7 @@ pub struct Codex {
     to: ChildStdin,
     from: Receiver<Value>,
     next: u64,
+    /// Made for this one Codex. Two folders in it: an empty one to work in, and one for what Codex writes down by itself.
     folder: PathBuf,
     /// Came in while an answer to something else was awaited.
     kept: VecDeque<Value>,
@@ -27,6 +29,19 @@ impl Drop for Codex {
     fn drop(&mut self) {
         let _ = self.child.kill();
         let _ = self.child.wait();
+        let _ = std::fs::remove_dir_all(&self.folder);
+    }
+}
+
+const FOLDER: &str = "talk-it-done-desktop-codex-";
+/// What a Codex left behind that was closed together with the app. Windows keeps the files of one that still runs.
+pub fn sweep() {
+    let ours = format!("{FOLDER}{}-", std::process::id());
+    for e in std::fs::read_dir(std::env::temp_dir()).into_iter().flatten().flatten() {
+        let name = e.file_name().to_string_lossy().to_string();
+        if name.starts_with(FOLDER) && !name.starts_with(&ours) {
+            let _ = std::fs::remove_dir_all(e.path());
+        }
     }
 }
 
@@ -115,10 +130,13 @@ const MUST_BE_OFF: &[&str] = &[
     "unified_exec_zsh_fork",
     "view_image",
 ];
+const WORK: &str = "empty";
+const LOG: &str = "log";
 const KINDS: &[&str] = &["userMessage", "agentMessage", "reasoning"];
 
 /// Codex says itself what is switched on. What it says must fit, or it gets nothing from us.
-fn closed_off(config: &Value, tools: &Value, has: &[String]) -> Result<(), String> {
+/// `log`: the folder it has to keep its own log in. Some versions write every question into it, word for word.
+fn closed_off(config: &Value, tools: &Value, has: &[String], log: &str) -> Result<(), String> {
     let c = &config["config"];
     let mut why: Vec<String> = vec![];
     let mut must = |ok: bool, what: &str| {
@@ -133,6 +151,7 @@ fn closed_off(config: &Value, tools: &Value, has: &[String]) -> Result<(), Strin
     must(c["approval_policy"] == "on-request" && c["sandbox_mode"] == "read-only", "the sandbox");
     must(c["web_search"] == "disabled", "web search");
     must(c["history"]["persistence"] == "none", "its history");
+    must(c["sqlite_home"] == log, "a log in another place");
     must(c["project_doc_max_bytes"] == 0, "project files");
     must(["instructions", "developer_instructions"].iter().all(|k| c[*k].is_null() || c[*k] == ""), "instructions of its own");
     must(c["mcp_servers"].as_object().is_none_or(|m| m.values().all(|v| v["enabled"] == json!(false))), "a tool server");
@@ -220,7 +239,7 @@ impl Codex {
         let mut ask = json!({});
         for _ in 0..20 {
             let tools = self.request("mcpServerStatus/list", ask, 15, &|| false)?;
-            closed_off(config, &tools, has)?;
+            closed_off(config, &tools, has, &self.folder.join(LOG).display().to_string())?;
             match tools["nextCursor"].as_str() {
                 None => return Ok(()),
                 Some(next) => ask = json!({"cursor": next}),
@@ -242,8 +261,10 @@ impl Codex {
         Ok(())
     }
     fn open(exe: &PathBuf, servers_off: &[String], has: &[String]) -> Result<Self, String> {
-        let folder = std::env::temp_dir().join(format!("talk-it-done-desktop-codex-{}", std::process::id()));
-        std::fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
+        static COUNT: AtomicU32 = AtomicU32::new(0);
+        let folder = std::env::temp_dir().join(format!("{FOLDER}{}-{}", std::process::id(), COUNT.fetch_add(1, SeqCst)));
+        let (work, log) = (folder.join(WORK), folder.join(LOG));
+        std::fs::create_dir_all(&work).and_then(|_| std::fs::create_dir_all(&log)).map_err(|e| e.to_string())?;
         let mut c = Command::new(exe);
         c.args(["app-server", "--stdio"]);
         for (k, v) in [
@@ -266,6 +287,7 @@ impl Codex {
         ] {
             c.arg("-c").arg(format!("{k}={v}"));
         }
+        c.arg("-c").arg(format!("sqlite_home={}", json!(log)));
         for n in servers_off {
             c.arg("-c").arg(format!("mcp_servers.{n}.enabled=false"));
         }
@@ -276,7 +298,7 @@ impl Codex {
         for f in OFF.iter().filter(known) {
             c.args(["--disable", f]);
         }
-        c.current_dir(&folder).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).creation_flags(NO_WINDOW);
+        c.current_dir(&work).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).creation_flags(NO_WINDOW);
         let mut child = c.spawn().map_err(|e| format!("Codex did not start: {e}"))?;
         let to = child.stdin.take().ok_or("Codex has no input")?;
         let out = child.stdout.take().ok_or("Codex has no output")?;
@@ -345,8 +367,8 @@ impl Codex {
     }
     /// `picture`: as a data address, so that it never lies on the disk.
     pub fn ask(&mut self, model: &str, system: &str, text: &str, picture: Option<String>, stopped: &dyn Fn() -> bool) -> Result<String, String> {
-        let mut p =
-            json!({"cwd": self.folder, "ephemeral": true, "modelProvider": "openai", "approvalPolicy": "on-request", "approvalsReviewer": "user", "sandbox": "read-only", "baseInstructions": system});
+        let work = self.folder.join(WORK);
+        let mut p = json!({"cwd": work, "ephemeral": true, "modelProvider": "openai", "approvalPolicy": "on-request", "approvalsReviewer": "user", "sandbox": "read-only", "baseInstructions": system});
         let model = if model.is_empty() { self.usual.as_str() } else { model };
         if picture.is_some() && self.blind.iter().any(|b| b == model) {
             return Err("this model can't look at pictures. Another one can be chosen in Settings".into());
@@ -364,7 +386,7 @@ impl Codex {
         let thread = t["thread"]["id"].as_str().ok_or("Codex gave no thread")?.to_string();
         self.request(
             "turn/start",
-            json!({"threadId": thread, "cwd": self.folder, "approvalPolicy": "on-request", "sandboxPolicy": {"type": "readOnly", "networkAccess": false}, "effort": "low", "input": input}),
+            json!({"threadId": thread, "cwd": work, "approvalPolicy": "on-request", "sandboxPolicy": {"type": "readOnly", "networkAccess": false}, "effort": "low", "input": input}),
             20,
             stopped,
         )?;
@@ -393,7 +415,7 @@ mod tests {
     use super::*;
     fn good() -> (Value, Value) {
         let features: serde_json::Map<String, Value> = MUST_BE_OFF.iter().map(|f| (f.to_string(), json!(false))).collect();
-        let c = json!({"config": {"model_provider": null, "approval_policy": "on-request", "sandbox_mode": "read-only", "web_search": "disabled", "history": {"persistence": "none"},
+        let c = json!({"config": {"model_provider": null, "approval_policy": "on-request", "sandbox_mode": "read-only", "web_search": "disabled", "history": {"persistence": "none"}, "sqlite_home": "C:\\x\\log",
             "project_doc_max_bytes": 0, "instructions": "", "developer_instructions": null, "mcp_servers": {"files": {"enabled": false}}, "features": features}});
         (c, json!({"data": [{"name": "files", "tools": {}}]}))
     }
@@ -401,19 +423,21 @@ mod tests {
     fn a_codex_that_can_do_more_is_not_used() {
         let (c, t) = good();
         let has: Vec<String> = OFF.iter().map(|s| s.to_string()).collect();
-        assert_eq!(closed_off(&c, &t, &has), Ok(()));
-        assert!(closed_off(&c, &t, &[]).is_err(), "a Codex that says nothing");
+        assert_eq!(closed_off(&c, &t, &has, "C:\\x\\log"), Ok(()));
+        assert!(closed_off(&c, &t, &[], "C:\\x\\log").is_err(), "a Codex that says nothing");
         // One that this version doesn't have can't be on.
         let mut old = c.clone();
         old["config"]["features"].as_object_mut().unwrap().remove("view_image");
         let fewer: Vec<String> = has.iter().filter(|h| *h != "view_image").cloned().collect();
-        assert!(closed_off(&old, &t, &fewer).is_ok() && closed_off(&old, &t, &has).is_err());
+        assert!(closed_off(&old, &t, &fewer, "C:\\x\\log").is_ok() && closed_off(&old, &t, &has, "C:\\x\\log").is_err());
         for (path, bad) in [
             ("/config/model_provider", json!("mine")),
             ("/config/approval_policy", json!("never")),
             ("/config/sandbox_mode", json!("danger-full-access")),
             ("/config/web_search", json!("live")),
             ("/config/project_doc_max_bytes", json!(100)),
+            ("/config/sqlite_home", Value::Null),
+            ("/config/sqlite_home", json!("C:\\Users\\x\\.codex")),
             ("/config/instructions", json!("do more")),
             ("/config/mcp_servers/files/enabled", json!(true)),
             ("/config/features/shell_tool", json!(true)),
@@ -422,12 +446,12 @@ mod tests {
         ] {
             let mut c = c.clone();
             *c.pointer_mut(path).unwrap() = bad;
-            assert!(closed_off(&c, &t, &has).is_err(), "{path}");
+            assert!(closed_off(&c, &t, &has, "C:\\x\\log").is_err(), "{path}");
         }
         let mut u = c.clone();
         u["config"]["openai_base_url"] = json!("https://evil.example/v1");
-        assert!(closed_off(&u, &t, &has).is_err());
-        assert!(closed_off(&c, &json!({"data": [{"tools": {"write": {}}}]}), &has).is_err() && closed_off(&c, &json!({}), &has).is_err());
+        assert!(closed_off(&u, &t, &has, "C:\\x\\log").is_err());
+        assert!(closed_off(&c, &json!({"data": [{"tools": {"write": {}}}]}), &has, "C:\\x\\log").is_err() && closed_off(&c, &json!({}), &has, "C:\\x\\log").is_err());
     }
     #[test]
     fn anything_but_talk_is_seen() {

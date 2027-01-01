@@ -625,13 +625,10 @@ fn i9_a_picture_of_one_window_without_what_is_private() {
     p.rename(112, "my secret word");
     let r = Reader::default();
     let this = eyes::look(&r).unwrap();
-    let shot = |s: &Screen| {
-        let s = s.clone();
-        r.run(8000, move |d| d.shot(&s)).unwrap().unwrap()
-    };
+    let id = this.window.id;
     // How many dark points there are in a control, and how many there could be.
     let dark = |name: &str| {
-        let (s, a) = (shot(&this), find(&this, name).area);
+        let (s, a) = (r.run(8000, move |d| d.shot(id)).unwrap().unwrap(), find(&this, name).area);
         let all: Vec<[u8; 3]> = (a.1..a.1 + a.3).flat_map(|y| (a.0..a.0 + a.2).map(move |x| (x, y))).filter_map(|(x, y)| s.dot(x, y)).collect();
         (all.iter().filter(|d| d.iter().all(|c| *c < 90)).count(), all.len())
     };
@@ -663,6 +660,15 @@ fn i9_a_picture_of_one_window_without_what_is_private() {
     p.rename(110, "It is 4111 1111 1111 1111.");
     nap(300);
     assert!(all_black(dark("Letter")), "{:?}", dark("Letter"));
+    // Far down in a long text. It counts when he scrolls there, and the beginning of the text says nothing about it.
+    let long = format!("{}4111 1111 1111 1111", "A line like any other.\r\n".repeat(1500));
+    p.rename(113, &long);
+    nap(300);
+    let light = dark("Notes");
+    unsafe { SendMessageW(p.part(113), WM_VSCROLL, Some(WPARAM(SB_BOTTOM.0 as usize)), None) };
+    nap(300);
+    println!("a long text at its beginning: {light:?} dark, at its end: {:?}", dark("Notes"));
+    assert!(!all_black(light) && all_black(dark("Notes")));
     let small = eyes::picture(&r, &this).unwrap();
     println!("{small:?}, {} bytes", small.jpeg.len());
     assert!(small.jpeg.starts_with(&[0xff, 0xd8, 0xff]) && small.size.0 > 500);
@@ -680,7 +686,7 @@ fn i91_the_ai_gets_a_picture_when_it_asks_for_one() {
     }
     for allowed in [true, false] {
         let (said, asked, pressed, diary) = whole_with("looks", "what does this window look like?", vec![r#"{"picture":0}"#, r#"{"answer":"A form with seven buttons."}"#], allowed);
-        assert!(said.contains("A form with seven buttons") && pressed.is_empty(), "{said}");
+        assert!(said.contains("Answered") && pressed.is_empty(), "{said}");
         assert!(!asked[0].contains("data:image"));
         assert_eq!((asked[1].contains("data:image/jpeg;base64,/9j/"), asked[1].contains("switched pictures off")), (allowed, !allowed));
         assert_eq!(diary.contains(" picture"), allowed, "{diary}");
@@ -747,8 +753,8 @@ fn i7_a_page_behind_another_window() {
         println!("read in {} ms: {s:?}", at.elapsed().as_millis());
         // The colour of the page near its lower right corner.
         let at = Instant::now();
-        let (id, place) = (it.window.clone(), eyes::area(the_page()));
-        let blue = eyes::read(&h.reader, &id).and_then(|s| h.reader.run(8000, move |d| d.shot(&s)).and_then(|x| x)).map(|s| s.dot(place.0 + place.2 - 60, place.1 + place.3 - 60));
+        let (id, place) = (it.window.id, eyes::area(the_page()));
+        let blue = h.reader.run(8000, move |d| d.shot(id)).and_then(|x| x).map(|s| s.dot(place.0 + place.2 - 60, place.1 + place.3 - 60));
         println!("picture in {} ms: {blue:?}", at.elapsed().as_millis());
         seen.push((it, s, blue));
     }
