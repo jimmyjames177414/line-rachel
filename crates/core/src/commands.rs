@@ -41,7 +41,7 @@ fn bare(said: &str) -> String {
             p = r.to_string();
         }
     }
-    for tail in [" please", " for me", " now", " thanks", " thank you"] {
+    for tail in [" please", " right now", " for me", " now", " thanks", " thank you"] {
         if let Some(r) = p.strip_suffix(tail) {
             p = r.to_string();
         }
@@ -62,7 +62,10 @@ pub fn read(said: &str) -> Option<Command> {
     match p {
         "stop" | "cancel" | "never mind" | "nevermind" => return Some(Command::Stop),
         "undo" | "undo that" | "undo it" | "take that back" => return Some(Command::Undo),
-        "what time is it" | "what's the time" | "whats the time" | "tell me the time" => return Some(Command::Time),
+        // "Ask the desktop app what time it is", said to an Echo, comes here as "what time it is".
+        "what time is it" | "what time it is" | "what's the time" | "whats the time" | "what is the time" | "what the time is" | "tell me the time" | "tell me what time it is" => {
+            return Some(Command::Time)
+        }
         "mute" | "mute the sound" | "mute the pc" | "sound off" | "turn off the sound" | "turn the sound off" => return Some(Command::Mute(true)),
         "unmute" | "unmute the sound" | "unmute the pc" | "sound on" | "turn on the sound" | "turn the sound on" => return Some(Command::Mute(false)),
         "louder" | "volume up" | "turn it up" | "turn up the volume" | "turn the volume up" => return Some(Command::VolumeBy(10)),
@@ -142,6 +145,8 @@ mod tests {
             ("Volume twenty five", Command::Volume(25)),
             ("Open the Calculator app.", Command::Open("calculator".into())),
             ("Stop!", Command::Stop),
+            ("What time is it right now?", Command::Time),
+            ("what time it is", Command::Time),
             ("Undo that.", Command::Undo),
             ("can you please open Notepad", Command::Open("notepad".into())),
         ] {
