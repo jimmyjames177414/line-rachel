@@ -4,6 +4,7 @@
 #![forbid(unsafe_code)]
 
 pub mod aloud;
+pub mod called;
 pub mod commands;
 pub mod deeds;
 pub mod echo;
@@ -11,6 +12,7 @@ pub mod gate;
 pub mod grip;
 pub mod guest;
 pub mod look;
+pub mod newer;
 pub mod prompt;
 pub mod proof;
 pub mod raise;

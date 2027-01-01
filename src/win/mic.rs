@@ -24,6 +24,10 @@ pub static LOUD: AtomicU32 = AtomicU32::new(0);
 
 /// Records until `go_on` says no. Every piece of 50 ms goes to `each` at once.
 pub fn record(mut go_on: impl FnMut() -> bool, mut each: impl FnMut(&[f32])) -> Result<(), String> {
+    #[cfg(feature = "practice")]
+    if let Ok(file) = std::env::var("TALK_IT_DONE_MIC") {
+        return pretend(&file, go_on, each);
+    }
     unsafe {
         let ev = Owned(CreateEventW(None, false, false, None).map_err(|e| e.message().to_string())?);
         let f = WAVEFORMATEX { wFormatTag: WAVE_FORMAT_PCM as u16, nChannels: 1, nSamplesPerSec: RATE, nAvgBytesPerSec: RATE * 2, nBlockAlign: 2, wBitsPerSample: 16, cbSize: 0 };
@@ -72,6 +76,24 @@ pub fn record(mut go_on: impl FnMut() -> bool, mut each: impl FnMut(&[f32])) -> 
     }
 }
 
+/// The sound in a WAV file (16 kHz, 16 bit, one channel).
+pub fn from_file(file: &str) -> Result<Vec<f32>, String> {
+    let b = std::fs::read(file).map_err(|e| e.to_string())?;
+    let at = b.windows(4).position(|w| w == b"data").ok_or("not a WAV file")? + 8;
+    Ok(b.get(at..).unwrap_or_default().as_chunks::<2>().0.iter().map(|c| i16::from_le_bytes(*c) as f32 / 32768.0).collect())
+}
+/// Somebody who says what is in a file, as fast as a person would, and then nothing.
+#[cfg(feature = "practice")]
+fn pretend(file: &str, mut go_on: impl FnMut() -> bool, mut each: impl FnMut(&[f32])) -> Result<(), String> {
+    let all = from_file(file)?;
+    let mut pieces = all.as_chunks::<PIECE>().0.iter();
+    while go_on() {
+        each(pieces.next().unwrap_or(&[0.0; PIECE]));
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    Ok(())
+}
+
 /// Another program that records right now, such as one he is in a call with. Its file name. When Windows doesn't answer at
 /// all, there may be one, too. `no_call`: the ones that always record and are left out.
 pub fn taken_by(no_call: &[String]) -> Option<String> {
@@ -113,9 +135,10 @@ unsafe fn recording(no_call: &[String]) -> windows::core::Result<Option<String>>
 // ---- from sound to words. The layout below is that of version 2.0.4 and no other, so the version is checked first.
 
 pub(super) type P = *const c_char;
+/// The sound, and the model that listens to it. Hearing words and hearing her name both begin with this part.
 #[repr(C)]
 #[derive(Clone, Copy)]
-struct Config {
+pub(super) struct Model {
     sample_rate: i32,
     feature_dim: i32,
     encoder: P,
@@ -135,6 +158,25 @@ struct Config {
     nemo_ctc: P,
     t_one_ctc: P,
     kaldi: P,
+}
+impl Model {
+    /// `files`: encoder, decoder, joiner, and the list of pieces that words are made of. They have to outlive this.
+    pub(super) fn of(files: &[CString; 4], threads: i32) -> Self {
+        let mut m: Model = unsafe { std::mem::zeroed() };
+        (m.sample_rate, m.feature_dim, m.num_threads) = (RATE as i32, 80, threads);
+        (m.encoder, m.decoder, m.joiner, m.tokens) = (files[0].as_ptr(), files[1].as_ptr(), files[2].as_ptr(), files[3].as_ptr());
+        m.provider = c"cpu".as_ptr();
+        m
+    }
+}
+pub(super) fn paths(folder: &Path, names: [&str; 4]) -> Result<[CString; 4], String> {
+    let one = |f: &str| CString::new(folder.join(f).to_string_lossy().as_bytes()).map_err(|e| e.to_string());
+    Ok([one(names[0])?, one(names[1])?, one(names[2])?, one(names[3])?])
+}
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct Config {
+    model: Model,
     decoding_method: P,
     max_active_paths: i32,
     enable_endpoint: i32,
@@ -230,19 +272,10 @@ impl Ear {
                 result_drop: call(m, s!("SherpaOnnxDestroyOnlineStreamResultJson"))?,
                 finished: call(m, s!("SherpaOnnxOnlineStreamInputFinished"))?,
             };
-            let path = |f: &str| CString::new(model.join(f).to_string_lossy().as_bytes()).map_err(|e| e.to_string());
-            let (enc, dec, joi, tok) = (path("encoder.int8.onnx")?, path("decoder.onnx")?, path("joiner.int8.onnx")?, path("tokens.txt")?);
-            let (cpu, greedy) = (c"cpu", c"greedy_search");
+            let files = paths(&model, ["encoder.int8.onnx", "decoder.onnx", "joiner.int8.onnx", "tokens.txt"])?;
             let mut f: Config = std::mem::zeroed();
-            f.sample_rate = RATE as i32;
-            f.feature_dim = 80;
-            f.encoder = enc.as_ptr();
-            f.decoder = dec.as_ptr();
-            f.joiner = joi.as_ptr();
-            f.tokens = tok.as_ptr();
-            f.num_threads = 2;
-            f.provider = cpu.as_ptr();
-            f.decoding_method = greedy.as_ptr();
+            f.model = Model::of(&files, 2);
+            f.decoding_method = c"greedy_search".as_ptr();
             let it = (c.make)(&f);
             if it.is_null() {
                 return Err("the voice model did not load".into());

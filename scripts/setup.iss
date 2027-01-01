@@ -90,7 +90,7 @@ end;
 
 function UpdateReadyMemo(Space, NewLine, MemoUserInfoInfo, MemoDirInfo, MemoTypeInfo, MemoComponentsInfo, MemoGroupInfo, MemoTasksInfo: String): String;
 begin
-  Result := MemoDirInfo + NewLine + NewLine + 'What Line Rachel needs to hear and to speak is fetched from the internet: about 230 MB. It can take some minutes.';
+  Result := MemoDirInfo + NewLine + NewLine + 'What Line Rachel needs to hear and to speak is fetched from the internet: about 250 MB. It can take some minutes.';
 end;
 
 procedure CurStepChanged(CurStep: TSetupStep);
@@ -99,7 +99,7 @@ var
   Ran: Boolean;
 begin
   if CurStep = ssPostInstall then begin
-    WizardForm.StatusLabel.Caption := 'Fetching speech, about 230 MB. This can take some minutes.';
+    WizardForm.StatusLabel.Caption := 'Fetching speech, about 250 MB. This can take some minutes.';
     Ran := Exec(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'), '-NoProfile -ExecutionPolicy Bypass -File "' + ExpandConstant('{app}\get-voice.ps1') + '"', '', SW_HIDE, ewWaitUntilTerminated, Code);
     if not Ran or (Code <> 0) then
       SuppressibleMsgBox('Talk It Done Desktop is installed, but speech is missing: it could not be fetched. You can type to it. To get speech, run this setup again.', mbInformation, MB_OK, IDOK);

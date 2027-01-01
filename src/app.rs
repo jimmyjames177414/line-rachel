@@ -1,8 +1,10 @@
 //! touches: programs
 //! The app while it runs: the talk key, the microphone, one task at a time.
+use crate::caller::{Called, Caller};
 use crate::guest::{self, Guest, Host, THINKS};
 use crate::lookout::{Lookout, Seen};
 use crate::pc::{first_up, For, Pc, ASKING, FAR, THINKING};
+use crate::releases::{self, Releases};
 use crate::settings::{self, Settings};
 use crate::win::camera;
 use crate::win::door::{say_state, Desk, Door, Reply};
@@ -13,7 +15,8 @@ use crate::win::sound::{self, Beat, Tone};
 use crate::win::speak::{talking, Mouth};
 use crate::win::stop::Stops;
 use crate::win::tray::{only_copy, Pick, Tray};
-use crate::win::{grip, now_ms, typebox};
+use crate::win::{grip, now_ms, system, typebox};
+use line_core::called::{after, Call, Now};
 use line_core::commands::wants_to_be_shown;
 use line_core::echo::State;
 use line_core::proof::Outcome;
@@ -21,7 +24,7 @@ use line_core::raise::{Hand, LONGEST_MS};
 use line_core::session::{Ending, Session};
 use line_core::world::{Human, Mood};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::SeqCst};
-use std::sync::mpsc::{channel, Sender, TryRecvError};
+use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender, TryRecvError};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::thread::JoinHandle;
 use std::time::Duration;
@@ -225,6 +228,7 @@ fn visit(session: &mut Session, pc: &mut Pc, g: Guest, same: bool, alive: impl F
 enum By {
     Key,
     Hand,
+    Name,
 }
 #[derive(Debug, PartialEq, Eq)]
 enum Act {
@@ -240,15 +244,24 @@ enum Act {
 const STALE_MS: u64 = 1000;
 /// The one who watches the camera ends this after a minute. When that fails, it ends here.
 const HAND_MS: u64 = LONGEST_MS + 5000;
+/// Somebody wants to talk without touching anything: a hand went up, or her name was said. `at`: when.
+fn opens(at: u64, now: u64, open: Option<By>, busy: bool, taken: impl FnOnce() -> Option<String>) -> Act {
+    // One from a while ago, when he was typing into the box, would stop the task he gave there.
+    if now.saturating_sub(at) > STALE_MS || open.is_some() || busy {
+        return Act::Nothing;
+    }
+    taken().map(Act::Leave).unwrap_or(Act::Listen)
+}
+/// He has finished. A call may have begun in the meantime.
+fn closes(taken: impl FnOnce() -> Option<String>) -> Act {
+    taken().map(|p| Act::Forget(format!("{p} is using the microphone, too."))).unwrap_or(Act::Finish)
+}
 /// What a hand in front of the camera changes. While a task is at work it changes nothing, and so never stops one or answers
 /// its question: that takes the key.
 fn by_hand(e: &Seen, now: u64, open: Option<By>, busy: bool, taken: impl FnOnce() -> Option<String>) -> Act {
     match e {
-        // One from a while ago, when he was typing into the box, would stop the task he gave there.
-        Seen::Hand(Hand::Up, at) if now.saturating_sub(*at) > STALE_MS => Act::Nothing,
-        Seen::Hand(Hand::Up, _) if open.is_none() && !busy => taken().map(Act::Leave).unwrap_or(Act::Listen),
-        // A call may have begun while the hand was up.
-        Seen::Hand(Hand::Down, _) if open == Some(By::Hand) => taken().map(|p| Act::Forget(format!("{p} is using the microphone, too."))).unwrap_or(Act::Finish),
+        Seen::Hand(Hand::Up, at) => opens(*at, now, open, busy, taken),
+        Seen::Hand(Hand::Down, _) if open == Some(By::Hand) => closes(taken),
         Seen::Hand(Hand::TooLong, _) if open == Some(By::Hand) => Act::Forget("Your hand was up for a minute, so I stopped listening.".into()),
         Seen::Lost if open == Some(By::Hand) => Act::Forget("The camera is off, so I stopped listening.".into()),
         _ => Act::Nothing,
@@ -279,6 +292,58 @@ fn listen(ears: Ears, line: Line, on: Arc<AtomicBool>, hint: &'static str) -> Jo
             },
         )?;
         Ok(h.finish())
+    })
+}
+
+/// Somebody said her name. The sound comes from the one who heard it, and this ends by itself when he has finished. An empty
+/// text: nothing is to be done, and he was told why if there was something to tell.
+fn called(ears: Ears, line: Line, on: Arc<AtomicBool>, sound: Receiver<Vec<f32>>, tone: bool) -> JoinHandle<Result<String, String>> {
+    const HINT: &str = "Stop talking when you are done";
+    let nothing = || Ok(String::new());
+    std::thread::spawn(move || {
+        let ear = ears.wait().as_ref().map_err(Clone::clone)?;
+        let (mut h, mut call, mut sure, mut last) = (ear.listen(), Call::new(now_ms()), false, String::new());
+        while on.load(SeqCst) {
+            match sound.recv_timeout(Duration::from_millis(100)) {
+                Ok(f) => h.sound(&f),
+                Err(RecvTimeoutError::Timeout) => {}
+                Err(RecvTimeoutError::Disconnected) => {
+                    if sure {
+                        line.show(Mood::Unsure, "The microphone is off, so I stopped listening. I did nothing.", "");
+                    }
+                    return nothing();
+                }
+            }
+            sound.try_iter().for_each(|f| h.sound(&f));
+            let heard = h.words();
+            match call.look(now_ms(), &heard) {
+                Now::Unsure => {}
+                Now::Listen => {
+                    let words = after(&heard).unwrap_or_default();
+                    if !std::mem::replace(&mut sure, true) {
+                        line.show(Mood::Listening, &words, HINT);
+                        if tone {
+                            sound::play(Tone::Listening);
+                        }
+                    } else if words != last {
+                        line.show(Mood::Listening, &words, HINT);
+                    }
+                    last = words;
+                }
+                Now::Done => return Ok(after(&h.finish()).unwrap_or_default()),
+                Now::Silence => {
+                    line.show(Mood::Unsure, "I heard nothing after my name.", "");
+                    return nothing();
+                }
+                Now::Never => {
+                    if sure {
+                        line.show(Mood::Unsure, "That went on and on, so I did nothing.", "");
+                    }
+                    return nothing();
+                }
+            }
+        }
+        nothing()
     })
 }
 
@@ -321,10 +386,24 @@ pub fn run() -> Result<(), String> {
     let (talk_tx, talk) = channel();
     keys::watch(key, talk_tx)?;
     let (pick_tx, picks) = channel();
-    let tip = |camera: bool| format!("Talk It Done Desktop: hold {} to talk, tap it to type{}", s.talk_key, if camera { ". The camera is on" } else { "" });
-    let tray = Tray::start(tip(false), pick_tx);
+    // The camera and the microphone: which of them is on all the time.
+    let mut open = (false, false);
+    let tip = |open: (bool, bool)| {
+        let on = match open {
+            (true, true) => ". The camera and the microphone are on",
+            (true, false) => ". The camera is on",
+            (false, true) => ". The microphone is on",
+            (false, false) => "",
+        };
+        format!("Talk It Done Desktop: hold {} to talk, tap it to type{on}", s.talk_key)
+    };
+    let tray = Tray::start(tip(open), pick_tx);
     let (hand_tx, hands) = channel();
     let lookout = Lookout::start(s.camera.clone(), s.voice_folder(), s.raise_hand, hand_tx);
+    let (name_tx, names) = channel();
+    let caller = Caller::start(s.voice_folder(), s.hey_rachel, name_tx);
+    let (news_tx, versions) = channel();
+    let releases = Releases::start(s.new_versions, news_tx);
     let tickets = Arc::new(Tickets::default());
     let (knock_tx, knocks) = channel();
     let room = Arc::new(Room { tickets: tickets.clone(), stops: stops.clone(), knocks: Mutex::new(knock_tx) });
@@ -386,8 +465,8 @@ pub fn run() -> Result<(), String> {
             mouth.say(words);
         }
     };
-    // With a camera it waits until that is open, or can't be opened.
-    let mut greeted = !s.raise_hand;
+    // With a camera or an open microphone it waits until that works, or can't be opened.
+    let mut greeted = !s.raise_hand && !s.hey_rachel;
     if greeted {
         tell(Mood::Speaking, &format!("Hold {} and talk, or tap it and type.", s.talk_key), "Esc stops a task");
     }
@@ -425,12 +504,16 @@ pub fn run() -> Result<(), String> {
         let on = Arc::new(AtomicBool::new(true));
         (on.clone(), listen(ears.clone(), line.clone(), on, hint))
     };
-    // The words are there. `aloud`: he held the key, so he waits for an answer also when there are none.
-    let done = |(on, thread): Hearing, aloud: bool| {
+    // The words are there.
+    let done = |((on, thread), by): (Hearing, By)| {
         on.store(false, SeqCst);
         match thread.join() {
-            Ok(Ok(t)) if t.trim().is_empty() && aloud => tell(Mood::Unsure, &format!("I heard nothing. Hold {} while you talk.", s.talk_key), ""),
-            Ok(Ok(t)) if t.trim().is_empty() => line.show(Mood::Unsure, "I heard nothing. Talk while your hand is up.", ""),
+            Ok(Ok(t)) if t.trim().is_empty() => match by {
+                // He held it, so he waits for an answer.
+                By::Key => tell(Mood::Unsure, &format!("I heard nothing. Hold {} while you talk.", s.talk_key), ""),
+                By::Hand => line.show(Mood::Unsure, "I heard nothing. Talk while your hand is up.", ""),
+                By::Name => {}
+            },
             Ok(Ok(t)) => give(t),
             Ok(Err(e)) => tell(Mood::Failed, &format!("I can't hear you: {e}. Tap {} to type instead.", s.talk_key), ""),
             Err(_) => tell(Mood::Failed, "The microphone part broke. Try again.", ""),
@@ -443,7 +526,8 @@ pub fn run() -> Result<(), String> {
     };
     let mut hearing: Option<(Hearing, By)> = None;
     let mut hand_since = 0;
-    // The program that had the microphone when he raised his hand, so that he is told once and not at every move in a call.
+    // The program that had the microphone when he raised his hand or said her name, so that he is told once and not at every move
+    // in a call.
     let mut left = None;
     // What the camera has to say: mood, words, hint, and whether it is said aloud. It waits until nobody needs the panel.
     let mut news: Option<(Mood, String, String, bool)> = None;
@@ -463,7 +547,11 @@ pub fn run() -> Result<(), String> {
             Err(e) => news = Some((Mood::Failed, first_up(&e), String::new(), true)),
         }
     }
-    tray.mark(s.raise_hand, echo, claude);
+    for (what, on) in [(Pick::Hand, s.raise_hand), (Pick::Name, s.hey_rachel), (Pick::Echo, echo), (Pick::Claude, claude), (Pick::Versions, s.new_versions)] {
+        tray.mark(what, on);
+    }
+    // The version he was told about, and whether he waits for an answer because he has just switched it on.
+    let (mut offered, mut curious) = (String::new(), false);
     let mut watched = true;
     let mut looked = 0;
     let mut beat = Beat::default();
@@ -486,12 +574,42 @@ pub fn run() -> Result<(), String> {
                     if kept.is_ok() || !on {
                         lookout.set(on);
                         greeted = false;
-                        tray.say(&tip(false));
                     }
                     if let Err(e) = kept {
                         news = Some((Mood::Failed, not_kept(on, &e), String::new(), true));
                     }
-                    tray.mark(lookout.on(), echo, claude);
+                    tray.mark(p, lookout.on());
+                }
+                Pick::Name => {
+                    let on = !caller.on();
+                    let kept = Settings::change(|s| s.hey_rachel = on);
+                    if kept.is_ok() || !on {
+                        caller.set(on);
+                        greeted = false;
+                    }
+                    if let Err(e) = kept {
+                        news = Some((Mood::Failed, not_kept(on, &e), String::new(), true));
+                    }
+                    tray.mark(p, caller.on());
+                }
+                Pick::Versions => {
+                    let on = !releases.on();
+                    let kept = Settings::change(|s| s.new_versions = on);
+                    if kept.is_ok() || !on {
+                        releases.set(on);
+                        curious = on;
+                    }
+                    news = match kept {
+                        Err(e) => Some((Mood::Failed, not_kept(on, &e), String::new(), true)),
+                        Ok(()) if on => news,
+                        Ok(()) => Some((Mood::Speaking, "I don't ask for new versions any more.".into(), String::new(), true)),
+                    };
+                    tray.mark(p, releases.on());
+                }
+                Pick::Get => {
+                    if system::open_page(releases::PAGE).is_err() {
+                        news = Some((Mood::Failed, "The page with the new version didn't open.".into(), releases::PAGE.into(), true));
+                    }
                 }
                 Pick::Echo => {
                     let on = !echo;
@@ -509,7 +627,7 @@ pub fn run() -> Result<(), String> {
                         Ok(()) => (Mood::Speaking, if on { "I take requests from your Echo now." } else { "I take no more requests from your Echo." }.into(), String::new(), true),
                         Err(e) => (Mood::Failed, not_kept(on, &e), String::new(), true),
                     });
-                    tray.mark(lookout.on(), echo, claude);
+                    tray.mark(p, echo);
                 }
                 Pick::Claude => {
                     let on = !claude;
@@ -533,7 +651,7 @@ pub fn run() -> Result<(), String> {
                         Ok(()) => (Mood::Speaking, "Claude Code can't use this PC any more.".into(), String::new(), true),
                         Err(e) => (Mood::Failed, not_kept(on, &e), String::new(), true),
                     });
-                    tray.mark(lookout.on(), echo, claude);
+                    tray.mark(p, claude);
                 }
                 Pick::Settings => {
                     let _ = std::process::Command::new("notepad.exe").arg(settings::file()).spawn();
@@ -558,13 +676,13 @@ pub fn run() -> Result<(), String> {
                     (left, hand_since) = (None, now_ms());
                     hearing = Some((hear("Lower your hand when you are done"), By::Hand));
                 }
-                Act::Finish => hearing.take().into_iter().for_each(|h| done(h.0, false)),
+                Act::Finish => hearing.take().into_iter().for_each(done),
                 Act::Forget(why) => {
                     hearing.take().into_iter().for_each(|h| forget(h.0));
                     line.show(Mood::Unsure, &format!("{why} I did nothing."), "");
                 }
                 Act::Leave(p) if left.as_ref() != Some(&p) => {
-                    line.show(Mood::Unsure, &format!("{p} is using the microphone, so I don't listen to your hand. Hold {} instead.", s.talk_key), "Not a call? Add it to \"no_call\" in the settings");
+                    line.show(Mood::Unsure, &leave(&p, "to your hand", &s.talk_key), NO_CALL);
                     left = Some(p);
                 }
                 Act::Leave(_) | Act::Nothing => {}
@@ -583,8 +701,67 @@ pub fn run() -> Result<(), String> {
             };
             if let Some(n) = camera {
                 // Only when it works there is a hint, and then the camera is on.
-                tray.say(&tip(!n.2.is_empty()));
+                open.0 = !n.2.is_empty();
+                tray.say(&tip(open));
                 news = Some(n);
+            }
+        }
+        if by == Some(By::Name) && hearing.as_ref().is_some_and(|h| h.0 .1.is_finished()) {
+            match closes(|| mic::taken_by(&s.no_call)) {
+                Act::Forget(why) => {
+                    // Without words there is nothing to tell.
+                    if hearing.take().and_then(|h| h.0 .1.join().ok()).is_some_and(|t| t.is_ok_and(|t| !t.is_empty())) {
+                        line.show(Mood::Unsure, &format!("{why} I did nothing."), "");
+                    }
+                }
+                _ => hearing.take().into_iter().for_each(done),
+            }
+        }
+        if let Ok(c) = names.try_recv() {
+            let told = match c {
+                Called::Name(sound, at) => {
+                    match opens(at, now_ms(), hearing.as_ref().map(|h| h.1), tickets.at_work(), || mic::taken_by(&s.no_call)) {
+                        Act::Listen => {
+                            left = None;
+                            let on = Arc::new(AtomicBool::new(true));
+                            hearing = Some(((on.clone(), called(ears.clone(), line.clone(), on, sound, s.speak)), By::Name));
+                        }
+                        Act::Leave(p) if left.as_ref() != Some(&p) => {
+                            line.show(Mood::Unsure, &leave(&p, "for my name", &s.talk_key), NO_CALL);
+                            left = Some(p);
+                        }
+                        _ => {}
+                    }
+                    None
+                }
+                Called::Listening => {
+                    let hint = "The microphone is on. Its sound stays on this PC";
+                    Some((Mood::Speaking, format!("Say \"Hey Rachel\" or hold {}, and talk.", s.talk_key), hint.into(), !std::mem::replace(&mut greeted, true)))
+                }
+                Called::Trouble(why) => {
+                    greeted = true;
+                    Some((Mood::Failed, format!("I can't listen for my name: {why}. Hold {} instead.", s.talk_key), String::new(), true))
+                }
+                Called::Off => Some((Mood::Speaking, "I don't listen for my name any more.".into(), String::new(), true)),
+            };
+            if let Some(n) = told {
+                open.1 = !n.2.is_empty();
+                tray.say(&tip(open));
+                news = Some(n);
+            }
+        }
+        if let Ok(a) = versions.try_recv() {
+            let asked = std::mem::take(&mut curious);
+            match a {
+                Ok(Some(v)) if asked || v != offered => {
+                    tray.offer(&v);
+                    let words = format!("There is a newer version of me, {v}. You have {}.", releases::OURS);
+                    news = Some((Mood::Speaking, words, format!("Click the icon by the clock: Get version {v}"), true));
+                    offered = v;
+                }
+                Ok(None) if asked => news = Some((Mood::Speaking, format!("You have the newest version, {}. I ask GitHub once a day.", releases::OURS), String::new(), true)),
+                Err(e) if asked => news = Some((Mood::Failed, format!("I can't ask for a newer version: {e}. I try again in an hour."), String::new(), true)),
+                _ => {}
             }
         }
         if let Some((mood, words, hint, aloud)) = news.take_if(|_| hearing.is_none() && !tickets.at_work()) {
@@ -640,8 +817,16 @@ pub fn run() -> Result<(), String> {
                 if ASKING.load(SeqCst) {
                     continue;
                 }
-                // With a hand up she listens already. From here on the key says how long.
-                let h = hearing.take().map(|h| h.0).unwrap_or_else(|| hear(""));
+                let h = match hearing.take() {
+                    // With a hand up she listens already. From here on the key says how long.
+                    Some((h, By::Key | By::Hand)) => h,
+                    // After her name she decides by herself when he is done. So this begins anew, and a tap ends it.
+                    Some((h, By::Name)) => {
+                        forget(h);
+                        hear("")
+                    }
+                    None => hear(""),
+                };
                 hearing = Some((h, By::Key));
             }
             Ok(Talk::Up(ms)) => {
@@ -652,7 +837,7 @@ pub fn run() -> Result<(), String> {
                     write();
                     continue;
                 }
-                done(h, true);
+                done((h, By::Key));
             }
             Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
             Err(_) => break,
@@ -663,6 +848,11 @@ pub fn run() -> Result<(), String> {
     Ok(())
 }
 
+const NO_CALL: &str = "Not a call? Add it to \"no_call\" in the settings";
+/// `what`: what she doesn't listen to, or for.
+fn leave(program: &str, what: &str, key: &str) -> String {
+    format!("{program} is using the microphone, so I don't listen {what}. Hold {key} instead.")
+}
 fn not_kept(on: bool, why: &str) -> String {
     if on {
         format!("I can't switch that on: {why}")
@@ -687,6 +877,15 @@ mod tests {
             assert!(matches!(by_hand(e, Some(By::Hand), false, taken), Act::Forget(_)), "{e:?}");
         }
         assert_eq!(super::by_hand(&up, 9000, None, false, free), Act::Nothing, "he was typing when it went up");
+        // Her name opens the microphone in the same cases, and never while the hand or the key has it.
+        assert_eq!(opens(5000, 5060, None, false, free), Act::Listen);
+        assert_eq!(opens(5000, 5060, None, false, call), Act::Leave("ms-teams".into()));
+        for (open, busy, now) in [(None, true, 5060), (Some(By::Hand), false, 5060), (Some(By::Key), false, 5060), (Some(By::Name), false, 5060), (None, false, 9000)] {
+            assert_eq!(opens(5000, now, open, busy, free), Act::Nothing);
+        }
+        for e in [&up, &down, &long, &Seen::Lost] {
+            assert_eq!(by_hand(e, Some(By::Name), false, free), Act::Nothing);
+        }
         // A task is at work, or its question is open: no yes, no no, no stop, and no microphone.
         for e in [&up, &down, &long, &Seen::Lost] {
             assert_eq!(by_hand(e, None, true, free), Act::Nothing);

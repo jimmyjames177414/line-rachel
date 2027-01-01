@@ -12,6 +12,11 @@ pub struct Settings {
     /// A hand raised in front of the camera does what holding the talk key does: as long as it is up, he is listened to. It never
     /// says yes. The pictures are looked at on this PC and then forgotten.
     pub raise_hand: bool,
+    /// "Hey Rachel" does what holding the talk key does, until he stops talking. The microphone is open all the time then. Its
+    /// sound is listened to on this PC and then forgotten. It never says yes.
+    pub hey_rachel: bool,
+    /// Once a day she asks GitHub if there is a newer version, and says so. She fetches nothing.
+    pub new_versions: bool,
     /// A part of the camera's name. Empty: one that is plugged in, and else the one in the PC.
     pub camera: String,
     /// Programs that always keep the microphone open and are no call, such as one that waits for its own wake word. Their file
@@ -53,6 +58,8 @@ impl Default for Settings {
             talk_key: "F9".into(),
             model: Model::default(),
             raise_hand: false,
+            hey_rachel: false,
+            new_versions: false,
             camera: String::new(),
             no_call: vec![],
             from_echo: false,

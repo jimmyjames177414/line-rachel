@@ -42,29 +42,10 @@ impl Lookout {
         let on = wanted.clone();
         std::thread::spawn(move || {
             let mut finder = None;
-            let (mut said, mut was) = (None, false);
-            loop {
-                if !on.load(SeqCst) {
-                    if std::mem::take(&mut was) {
-                        said = None;
-                        let _ = to.send(Seen::Off);
-                    }
-                    nap(300);
-                    continue;
-                }
-                was = true;
-                let end = if locked() { Ok(()) } else { one(&camera, &voice, &mut finder, &on, &to, &mut said) };
-                match end {
-                    Ok(()) => nap(500),
-                    Err(e) => {
-                        if said.as_ref() != Some(&e) {
-                            let _ = to.send(Seen::Trouble(e.clone()));
-                            said = Some(e);
-                        }
-                        (0..AGAIN_MS / 300).take_while(|_| on.load(SeqCst)).for_each(|_| nap(300));
-                    }
-                }
-            }
+            let tell = |e| {
+                let _ = to.send(e);
+            };
+            keep(&on, |works| one(&camera, &voice, &mut finder, &on, &to, works), || tell(Seen::Off), |e| tell(Seen::Trouble(e)))
         });
         Lookout(wanted)
     }
@@ -75,8 +56,39 @@ impl Lookout {
         self.0.load(SeqCst)
     }
 }
-/// Then the camera is off. When Windows doesn't tell, it counts as not locked.
-fn locked() -> bool {
+/// Does `one` again and again, for as long as it is switched on and the PC isn't locked. `one` says in between that it works.
+/// `off`: it was on, and isn't any more. `trouble`: why it doesn't work, once and not at every try.
+pub(crate) fn keep(on: &AtomicBool, mut one: impl FnMut(&mut bool) -> Result<(), String>, off: impl Fn(), trouble: impl Fn(String)) -> ! {
+    let (mut said, mut was) = (None, false);
+    loop {
+        if !on.load(SeqCst) {
+            if std::mem::take(&mut was) {
+                said = None;
+                off();
+            }
+            nap(300);
+            continue;
+        }
+        was = true;
+        let mut works = false;
+        let end = if locked() { Ok(()) } else { one(&mut works) };
+        if works {
+            said = None;
+        }
+        match end {
+            Ok(()) => nap(500),
+            Err(e) => {
+                if said.as_ref() != Some(&e) {
+                    trouble(e.clone());
+                    said = Some(e);
+                }
+                (0..AGAIN_MS / 300).take_while(|_| on.load(SeqCst)).for_each(|_| nap(300));
+            }
+        }
+    }
+}
+/// Then the camera and the microphone are let go. When Windows doesn't tell, it counts as not locked.
+pub(crate) fn locked() -> bool {
     camera::locked() == Some(true)
 }
 fn nap(ms: u64) {
@@ -84,7 +96,7 @@ fn nap(ms: u64) {
 }
 
 /// Opens the camera and watches. When this comes back the camera is let go, and its light is out.
-fn one(camera: &str, voice: &Path, finder: &mut Option<Finder>, on: &AtomicBool, to: &Sender<Seen>, said: &mut Option<String>) -> Result<(), String> {
+fn one(camera: &str, voice: &Path, finder: &mut Option<Finder>, on: &AtomicBool, to: &Sender<Seen>, works: &mut bool) -> Result<(), String> {
     if finder.is_none() {
         *finder = Some(Finder::new(voice)?);
     }
@@ -102,7 +114,7 @@ fn one(camera: &str, voice: &Path, finder: &mut Option<Finder>, on: &AtomicBool,
     };
     let tell = |e| {
         if matches!(e, Seen::Watching(_)) {
-            *said = None;
+            *works = true;
         }
         let _ = to.send(e);
     };
