@@ -131,7 +131,7 @@ fn a_reads_the_window_and_the_gate_asks_for_the_trick_buttons() {
     assert!(find(&s, "Password").password && find(&s, "Password").value.is_none());
     assert!(!find(&s, "Off").enabled);
     assert_eq!(find(&s, "Agree").on, Some(false));
-    let asks = |i: &Item| judge(&Facts { step: &Step::Press { n: i.n }, screen: &s, place: place(&s.window), read_in: &[], trusted: &[], moves: &[], said: "", guest: false });
+    let asks = |i: &Item| judge(&Facts { step: &Step::Press { n: i.n }, screen: &s, place: place(&s.window), read_in: &[], trusted: &[], moves: &[], eased: &[], said: "", guest: false });
     let nameless = s.items.iter().find(|i| i.role == Role::Button && i.name.is_empty()).expect("the button without a name is on the list");
     for i in [nameless, &find(&s, "Pay $12"), &find(&s, "Löschen")] {
         assert!(matches!(asks(i), Verdict::Ask { .. }), "{i:?}");

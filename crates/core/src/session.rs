@@ -3,7 +3,7 @@
 use crate::aloud::somebody;
 use crate::commands::{self, Command};
 use crate::deeds::{Deed, Setting, Stand, Typed};
-use crate::gate::{judge, leaves, others_text, warning, Facts, Rule, Spot, Verdict};
+use crate::gate::{eases, judge, leaves, others_text, warning, Facts, Rule, Spot, Verdict};
 use crate::prompt;
 use crate::proof::{earlier, on_screen, settle, upper, Check, Outcome, Reading, HIDDEN};
 use crate::reply::{self, Hint, Reply};
@@ -76,6 +76,8 @@ struct Trail {
     trusted: Vec<Spot>,
     /// The kinds of move he said yes to, since he last said something.
     moves: Vec<Crossing>,
+    /// What he said yes to for a whole window, since he last said something.
+    eased: Vec<(Rule, Spot)>,
     deeds: Vec<Deed>,
     /// It brought a window to the front.
     brought: bool,
@@ -107,13 +109,14 @@ impl Trail {
         if !self.guest {
             self.trusted.clear();
         }
+        self.eased.clear();
         let there = Spot::of(w);
         if !self.read_in.is_empty() && !self.read_in.contains(&there) {
             self.read_in.push(there);
         }
     }
     fn facts<'a>(&'a self, step: &'a Step, screen: &'a Screen) -> Facts<'a> {
-        Facts { step, screen, place: place(&screen.window), read_in: &self.read_in, trusted: &self.trusted, moves: &self.moves, said: &self.said, guest: self.guest }
+        Facts { step, screen, place: place(&screen.window), read_in: &self.read_in, trusted: &self.trusted, moves: &self.moves, eased: &self.eased, said: &self.said, guest: self.guest }
     }
 }
 
@@ -478,6 +481,7 @@ impl Session {
         trail.said += &format!(" {said}");
         // He was asked something else in between, so that yes is over.
         trail.moves.clear();
+        trail.eased.clear();
         let first = format!("The person says: {}", prompt::clean(said, 1000));
         let end = self.rounds(w, said, first, &mut talk, &mut trail);
         self.keep(&trail);
@@ -906,7 +910,12 @@ impl Session {
                     w.note("refused", "soft");
                     return Did::Tell(why);
                 }
-                Verdict::Ask { rule, .. } if asked == Some((rule, what.clone(), now.focus().map(|i| i.key.clone()))) => {}
+                Verdict::Ask { rule, .. } if asked == Some((rule, what.clone(), now.focus().map(|i| i.key.clone()))) => {
+                    // From the next step on. This one he saw and agreed to as it is.
+                    if eases(rule, &step, place(&now.window)) {
+                        trail.eased.push((rule, Spot::of(&now.window)));
+                    }
+                }
                 Verdict::Go => {}
                 Verdict::Ask { rule, why } => {
                     if let Some(e) = self.pass(w, Verdict::Ask { rule, why }, &what, at) {

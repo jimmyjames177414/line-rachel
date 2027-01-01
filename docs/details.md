@@ -30,6 +30,10 @@ She asks before she does. One yes counts for every move in that task, until she 
 
 After typing, the AI is told to stop there. Save, Send and the like are only for when you ask for exactly that.
 
+## One yes for the whole window
+
+When she can't read what a button says, or doesn't know a shortcut, she asks once. That yes counts for all such buttons, or all such keys, in the same window and on the same site, until the task ends or she goes to another window. Keys that close, delete or send something ask each time, and so do a price, a word such as delete, and every button in mail, chats and shops. In a browser, going to another tab with Ctrl and a number needs no question by itself.
+
 ## Other windows
 
 At first the AI gets only the window in front. When the task needs more, it can ask for two things:
