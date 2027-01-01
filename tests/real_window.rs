@@ -945,7 +945,15 @@ fn k_a_screen_reader_says_the_box_and_our_keys_still_work() {
     write_like_a_person("fill the letter");
     tap(VK_RETURN);
     // It types, and Esc stops it although NVDA watches the keys too.
-    wait_for("the typing to begin", 30, || p.text(110).len() > 40);
+    let began = || p.text(110).len() > 40;
+    let from = Instant::now();
+    while !began() && from.elapsed() < Duration::from_secs(30) {
+        nap(100);
+    }
+    if !began() {
+        println!("in front: {:?}, letters: {}, NVDA: {:?}\n{}", eyes::title_of(eyes::front()), p.text(110).len(), said().last(), std::fs::read_to_string(home.join("diary.log")).unwrap_or_default());
+    }
+    assert!(began(), "the typing did not begin within 30 s");
     let at = Instant::now();
     tap(VK_ESCAPE);
     wait_for("the stop", 5, || std::fs::read_to_string(home.join("diary.log")).unwrap_or_default().contains("end stopped"));
