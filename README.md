@@ -12,7 +12,7 @@ The code is under the [MIT licence](LICENSE). The drawings are not: see [LICENSE
 
 Want to talk to the Claude Code sessions on your PC from the kitchen instead? That is a project of its own: [Talk It Done](https://github.com/jimmyjames177414/talk-it-done). This app can take requests from it, when you [open the door for that](docs/details.md#from-an-echo).
 
-[Why you'll want it](#why-youll-want-it) · [Try it](#try-it) · [How it stays safe](#how-it-stays-safe) · [What she can't do yet](#what-she-cant-do-yet) · [Which AI](#which-ai) · [For whoever works on it](#for-whoever-works-on-it) · [All the details](docs/details.md)
+[Why you'll want it](#why-youll-want-it) · [Try it](#try-it) · [Does it work?](#does-it-work) · [How it stays safe](#how-it-stays-safe) · [What she can't do yet](#what-she-cant-do-yet) · [Which AI](#which-ai) · [For whoever works on it](#for-whoever-works-on-it) · [All the details](docs/details.md)
 
 ## Why you'll want it
 
@@ -20,7 +20,7 @@ Want to talk to the Claude Code sessions on your PC from the kitchen instead? Th
 
 > "I saved thank-you.docx at 9:14 AM. I checked the file."
 
-An AI can say "done" about anything. Here it doesn't get to. Before the first step it has to name how the result will be checked, and it can't change that later. Then **plain code reads the check, not the AI**: the file, the switch, the text in the field. There are three honest answers: *done*, *not done*, or *I could not confirm it*.
+An AI can say "done" about anything. Here it doesn't get to. Before the first step it has to name how the result will be checked, and no later check can take its place before the PC has seen that the first one is so. Then **plain code reads the check, not the AI**: the file, the switch, the text in the field. When a page says it in other words than expected, the AI may point to them once the PC has said "not yet". Only to words that are new since its last steps, and the receipt reads them to you, so you can judge for yourself. There are three honest answers: *done*, *not done*, or *I could not confirm it*.
 
 The receipt is said and shown, and it isn't kept anywhere.
 
@@ -112,6 +112,27 @@ The setup isn't signed yet, so Windows may warn you: **More info**, then **Run a
 
 [Update it, remove it, check what is missing](docs/details.md#update-remove-check).
 
+## Does it work?
+
+Ten everyday tasks, with the real AI (Codex, on a ChatGPT plan) on one laptop, each of them twice. What she said about it counted for nothing. A separate program looked at what really came of it: in the window, at the server of the page, on the disk.
+
+| Task | Worked | Seconds |
+| --- | --- | --- |
+| "Open the calculator" | 2 of 2 | 1 |
+| "Write a short thank-you note to Anna in the letter" | 2 of 2 | 11 |
+| "Undo that" | 2 of 2 | 1 |
+| "Put Anna Berg into the name, tick Agree and save it" | 2 of 2 | 19 |
+| "Put the blue mug into the basket" | 2 of 2 | 11 |
+| "Search for teapot" | 2 of 2 | 3 |
+| "Go to the practice window" | 2 of 2 | 41 |
+| "How much is the small parcel?" | 2 of 2 | 2 |
+| "Move practice-note.txt from my downloads to my documents" | 2 of 2 | 6 |
+| "Turn on dark mode", then "Undo that" | 2 of 2 | 2 |
+
+**She never said "done" when it wasn't so.** That was on 1 January 2027, and it didn't begin like that: the first run gave 7 of 10. In one of the next she put two mugs into the basket. Each fault was repaired, and all ten tasks ran again.
+
+What this doesn't show: the windows and the shop were made up for it, the tasks were typed and not spoken, and the program answered her questions, two and a half seconds for each. So many questions in a few minutes were too much for Codex now and then. She waits then and asks again, which is where the 41 seconds come from.
+
 ## How it stays safe
 
 ```mermaid
@@ -144,7 +165,7 @@ An app that doesn't claim what it hasn't checked needs a README like that, too.
 - What is private in a picture is painted over only where Windows tells her about it. A card number inside a photo is not, nor one that a page cuts into pieces. Some programs keep themselves out of pictures, and not every AI can look at one.
 - A minimised window has to come to the front before she can read it or look at it, sometimes a browser that is covered all over too, and windows on another virtual desktop aren't on her list.
 - "Undo that" knows only the last task, and only until the app closes. She can't take back presses, shortcuts, opened programs or a message that was sent. An old text that was written over comes back only in plain fields: in a page with formatting she can take out what she added at the end, and nothing else.
-- She checks one thing for each task, and the receipt says which one. The AI is told to pick what comes true last. If it picks the name field all the same, "done" says that the name is there, and not that the form was saved. So read the receipt, too.
+- She checks one thing for each task, and the receipt says which one. The AI is told to pick what comes true last, and it may add a better check on the way. If it only ever names the name field, "done" says that the name is there, and not that the form was saved. So read the receipt, too.
 - No blind person has tried it yet. It was tested beside one screen reader, NVDA, on a test machine.
 - It has not been tried with two screens. On one screen enlarged to 200 %, the places she would press and the ring around them were right.
 - A raised hand has to be open and point up, within about two metres of the camera. In our test with photos of other people, 9 of 10 raised hands were found in a single look. A hand that rests on your cheek or your neck can look like one. Then she listens until it is gone, and **takes what she heard for a task**, also when you were talking to somebody in the room. The two notes and the panel tell you. Looking costs the PC a little all the time: on ours, about a quarter of one of its 20 cores.
@@ -162,6 +183,8 @@ At first she uses the [Codex](https://github.com/openai/codex) program you are s
 | `anthropic` | Claude | A key: `talk-it-done-desktop key anthropic` |
 | `openai` | OpenAI, or any service that speaks its language | The model's `name`, maybe a `url`, and a key: `talk-it-done-desktop key openai` |
 | `openai` with `"url": "http://127.0.0.1:11434/v1"` | A model on your own PC, such as Ollama | The model's `name`; no key |
+
+If you wrote an `AGENTS.md` of your own for Codex, Codex reads it here, too. So a letter may come out signed with your name.
 
 Keys are kept in Windows' Credential Manager, not in the settings file.
 
@@ -196,6 +219,8 @@ The first line of every source file of the app says what it may touch, such as `
 cargo test -p line-core                      the thinking part, on any system
 cargo test --features practice               the rest, on Windows
 ```
+
+`tests/everyday.rs` is the program behind [the ten tasks](#does-it-work). GitHub runs them with a made-up AI on every change.
 
 The tests on a real window press real keys, so they only run when `TALK_IT_DONE_REAL=1` is set. GitHub runs them on every change, and tries the app beside NVDA and the setup file from start to end.
 

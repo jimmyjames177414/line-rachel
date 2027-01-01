@@ -80,6 +80,8 @@ pub struct Pc {
     pub hers: bool,
     /// Runs before every look.
     pub on_look: Option<Hook>,
+    /// Runs after every press.
+    pub on_press: Option<Hook>,
     /// Runs while he is being asked.
     pub on_ask: Option<Hook>,
 }
@@ -162,9 +164,8 @@ impl Eyes for Pc {
         Ok(Picture { jpeg: vec![1, 2, 3], size: (800, 600) })
     }
     fn begin(&mut self, c: &Check) -> Reading {
-        if let Check::FileMoved { from, to } = c {
-            self.moving = self.find_file(from, to).ok();
-        }
+        // As the real one does it: a new beginning forgets the file of the one before.
+        self.moving = if let Check::FileMoved { from, to } = c { self.find_file(from, to).ok() } else { None };
         self.reading(c)
     }
     fn read(&mut self, c: &Check) -> Reading {
@@ -181,6 +182,10 @@ impl Hands for Pc {
             if let Some(on) = self.screen.items.iter_mut().find(|x| x.key == i.key).and_then(|x| x.on.as_mut()) {
                 *on = !*on;
             }
+        }
+        if let Some(mut h) = self.on_press.take() {
+            h(self);
+            self.on_press = Some(h);
         }
         r
     }

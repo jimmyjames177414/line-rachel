@@ -9,7 +9,7 @@ pub const MOST_STEPS: usize = 4;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Reply {
-    /// The check comes with the first plan only. Later ones can't change it.
+    /// The check comes with the first plan. A later one counts only when the first is so already, and then as a second one.
     /// `last`: with these steps the task should be done.
     Steps {
         check: Option<Check>,
@@ -17,6 +17,8 @@ pub enum Reply {
         last: bool,
     },
     Finished,
+    /// The check expected other words than the ones that came. This number on the list shows it.
+    Shown(u32),
     /// It needs to know something first.
     Question(String),
     CannotDo(String),
@@ -61,6 +63,8 @@ struct Raw {
     #[serde(default)]
     finished: Option<bool>,
     #[serde(default)]
+    shown: Option<u32>,
+    #[serde(default)]
     question: Option<String>,
     #[serde(default)]
     cannot: Option<String>,
@@ -95,10 +99,11 @@ pub fn read(text: &str) -> Result<Reply, String> {
     let steps = raw.steps.unwrap_or_default();
     let finished = raw.finished.unwrap_or(false);
     let (look, windows) = (raw.look.unwrap_or(false), raw.windows.unwrap_or(false));
-    let kinds = [!steps.is_empty(), finished, question.is_some(), cannot.is_some(), answer.is_some(), look, windows, raw.read.is_some(), raw.picture.is_some(), raw.circle.is_some()]
-        .iter()
-        .filter(|x| **x)
-        .count();
+    let kinds =
+        [!steps.is_empty(), finished, question.is_some(), cannot.is_some(), answer.is_some(), look, windows, raw.read.is_some(), raw.picture.is_some(), raw.circle.is_some(), raw.shown.is_some()]
+            .iter()
+            .filter(|x| **x)
+            .count();
     if kinds != 1 {
         return Err("give exactly one of steps, finished, question, cannot, answer, windows, read, picture or circle".into());
     }
@@ -116,6 +121,9 @@ pub fn read(text: &str) -> Result<Reply, String> {
     }
     if windows {
         return Ok(Reply::Windows);
+    }
+    if let Some(n) = raw.shown {
+        return Ok(Reply::Shown(n));
     }
     if let Some(n) = raw.read {
         return Ok(Reply::Read(n));

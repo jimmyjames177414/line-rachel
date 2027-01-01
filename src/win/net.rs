@@ -104,7 +104,9 @@ unsafe fn talk(how: &str, url: &str, heads: &str, body: &str, seconds: i32) -> R
         200..=299 => Ok(t),
         401 | 403 if how == "POST" => Err("the service did not accept the key".into()),
         404 if how == "POST" => Err("the service doesn't know that address or model".into()),
-        429 => Err("the service says the limit is reached".into()),
+        // No credit left. Waiting doesn't help there.
+        429 if t.contains("insufficient_quota") => Err("the service says the limit is reached".into()),
+        429 | 529 => Err(format!("the service is overloaded ({code})")),
         500..=599 => Err(format!("the service has a problem of its own ({code})")),
         _ => Err(format!("the service answered with error {code}")),
     }
