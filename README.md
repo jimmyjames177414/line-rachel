@@ -12,7 +12,7 @@ The code is under the [MIT licence](LICENSE). The drawings are not: see [LICENSE
 
 Want to talk to the Claude Code sessions on your PC from the kitchen instead? That is a project of its own: [Talk It Done](https://github.com/jimmyjames177414/talk-it-done). This app can take requests from it, when you [open the door for that](docs/details.md#from-an-echo).
 
-[Why you'll want it](#why-youll-want-it) · [Try it](#try-it) · [How it stays safe](#how-it-stays-safe) · [What she can't do yet](#what-she-cant-do-yet) · [Which AI](#which-ai) · [For whoever works on it](#for-whoever-works-on-it) · [All the details](docs/details.md)
+[Why you'll want it](#why-youll-want-it) · [Try it](#try-it) · [Does it work?](#does-it-work) · [How it stays safe](#how-it-stays-safe) · [What she can't do yet](#what-she-cant-do-yet) · [Which AI](#which-ai) · [For whoever works on it](#for-whoever-works-on-it) · [All the details](docs/details.md)
 
 ## Why you'll want it
 
@@ -112,6 +112,27 @@ The setup isn't signed yet, so Windows may warn you: **More info**, then **Run a
 
 [Update it, remove it, check what is missing](docs/details.md#update-remove-check).
 
+## Does it work?
+
+Ten everyday tasks, with the real AI (Codex, on a ChatGPT plan) on one laptop, each of them twice. What she said about it counted for nothing. A separate program looked at what really came of it: in the window, at the server of the page, on the disk.
+
+| Task | Worked | Seconds |
+| --- | --- | --- |
+| "Open the calculator" | 2 of 2 | 1 |
+| "Write a short thank-you note to Anna in the letter" | 2 of 2 | 11 |
+| "Undo that" | 2 of 2 | 1 |
+| "Put Anna Berg into the name, tick Agree and save it" | 2 of 2 | 19 |
+| "Put the blue mug into the basket" | 2 of 2 | 11 |
+| "Search for teapot" | 2 of 2 | 3 |
+| "Go to the practice window" | 2 of 2 | 41 |
+| "How much is the small parcel?" | 2 of 2 | 2 |
+| "Move practice-note.txt from my downloads to my documents" | 2 of 2 | 6 |
+| "Turn on dark mode", then "Undo that" | 2 of 2 | 2 |
+
+**She never said "done" when it wasn't so.** That was on 1 January 2027, and it didn't begin like that: the first run gave 7 of 10. In one of the next she put two mugs into the basket. Each fault was repaired, and all ten tasks ran again.
+
+What this doesn't show: the windows and the shop were made up for it, the tasks were typed and not spoken, and the program answered her questions, two and a half seconds for each. So many questions in a few minutes were too much for Codex now and then. She waits then and asks again, which is where the 41 seconds come from.
+
 ## How it stays safe
 
 ```mermaid
@@ -196,6 +217,8 @@ The first line of every source file of the app says what it may touch, such as `
 cargo test -p line-core                      the thinking part, on any system
 cargo test --features practice               the rest, on Windows
 ```
+
+`tests/everyday.rs` is the program behind [the ten tasks](#does-it-work). GitHub runs them with a made-up AI on every change.
 
 The tests on a real window press real keys, so they only run when `TALK_IT_DONE_REAL=1` is set. GitHub runs them on every change, and tries the app beside NVDA and the setup file from start to end.
 
