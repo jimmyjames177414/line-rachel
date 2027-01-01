@@ -1,6 +1,6 @@
 //! touches: programs
 //! The app while it runs: the talk key, the microphone, one task at a time.
-use crate::caller::{Called, Caller};
+use crate::caller::{follow, Called, Caller, End};
 use crate::guest::{self, Guest, Host, THINKS};
 use crate::lookout::{Lookout, Seen};
 use crate::pc::{first_up, For, Pc, ASKING, FAR, THINKING};
@@ -16,7 +16,6 @@ use crate::win::speak::{talking, Mouth};
 use crate::win::stop::Stops;
 use crate::win::tray::{only_copy, Pick, Tray};
 use crate::win::{grip, now_ms, system, typebox};
-use line_core::called::{after, Call, Now};
 use line_core::commands::wants_to_be_shown;
 use line_core::echo::State;
 use line_core::proof::Outcome;
@@ -24,7 +23,7 @@ use line_core::raise::{Hand, LONGEST_MS};
 use line_core::session::{Ending, Session};
 use line_core::world::{Human, Mood};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::SeqCst};
-use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender, TryRecvError};
+use std::sync::mpsc::{channel, Receiver, Sender, TryRecvError};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::thread::JoinHandle;
 use std::time::Duration;
@@ -130,7 +129,7 @@ fn may_come(open: bool, locked: bool, busy: bool) -> State {
 fn locked() -> bool {
     camera::locked() != Some(false)
 }
-fn halt(tickets: &Tickets, stops: &Stops) {
+fn halt_all(tickets: &Tickets, stops: &Stops) {
     if tickets.busy() {
         tickets.drop_all();
         stops.stop_now();
@@ -174,7 +173,7 @@ impl Desk for Room {
         if !self.tickets.is_far() {
             return State::Busy;
         }
-        halt(&self.tickets, &self.stops);
+        halt_all(&self.tickets, &self.stops);
         State::Stopped
     }
     fn task(&self, text: String, to: Reply) -> bool {
@@ -295,55 +294,22 @@ fn listen(ears: Ears, line: Line, on: Arc<AtomicBool>, hint: &'static str) -> Jo
     })
 }
 
-/// Somebody said her name. The sound comes from the one who heard it, and this ends by itself when he has finished. An empty
-/// text: nothing is to be done, and he was told why if there was something to tell.
-fn called(ears: Ears, line: Line, on: Arc<AtomicBool>, sound: Receiver<Vec<f32>>, tone: bool) -> JoinHandle<Result<String, String>> {
-    const HINT: &str = "Stop talking when you are done";
-    let nothing = || Ok(String::new());
+/// Somebody said her name. The sound comes from the one who heard it, and this ends by itself when he has finished. `begin`
+/// makes room for him, or says that somebody else is at work. An empty text: nothing is to be done, and he was told why if there
+/// was something to tell.
+fn called(ears: Ears, line: Line, on: Arc<AtomicBool>, sound: Receiver<Vec<f32>>, begin: impl FnOnce() -> bool + Send + 'static) -> JoinHandle<Result<String, String>> {
     std::thread::spawn(move || {
         let ear = ears.wait().as_ref().map_err(Clone::clone)?;
-        let (mut h, mut call, mut sure, mut last) = (ear.listen(), Call::new(now_ms()), false, String::new());
-        while on.load(SeqCst) {
-            match sound.recv_timeout(Duration::from_millis(100)) {
-                Ok(f) => h.sound(&f),
-                Err(RecvTimeoutError::Timeout) => {}
-                Err(RecvTimeoutError::Disconnected) => {
-                    if sure {
-                        line.show(Mood::Unsure, "The microphone is off, so I stopped listening. I did nothing.", "");
-                    }
-                    return nothing();
-                }
-            }
-            sound.try_iter().for_each(|f| h.sound(&f));
-            let heard = h.words();
-            match call.look(now_ms(), &heard) {
-                Now::Unsure => {}
-                Now::Listen => {
-                    let words = after(&heard).unwrap_or_default();
-                    if !std::mem::replace(&mut sure, true) {
-                        line.show(Mood::Listening, &words, HINT);
-                        if tone {
-                            sound::play(Tone::Listening);
-                        }
-                    } else if words != last {
-                        line.show(Mood::Listening, &words, HINT);
-                    }
-                    last = words;
-                }
-                Now::Done => return Ok(after(&h.finish()).unwrap_or_default()),
-                Now::Silence => {
-                    line.show(Mood::Unsure, "I heard nothing after my name.", "");
-                    return nothing();
-                }
-                Now::Never => {
-                    if sure {
-                        line.show(Mood::Unsure, "That went on and on, so I did nothing.", "");
-                    }
-                    return nothing();
-                }
-            }
-        }
-        nothing()
+        let show = |w: &str| line.show(Mood::Listening, w, "Stop talking when you are done");
+        let why = match follow(ear.listen(), &sound, || on.load(SeqCst), begin, show) {
+            End::Task(t) => return Ok(t),
+            End::Nothing => return Ok(String::new()),
+            End::Silence => "I heard nothing after my name.",
+            End::TooLong => "That went on and on, so I did nothing.",
+            End::Lost => "The sound broke off, so I did nothing.",
+        };
+        line.show(Mood::Unsure, why, "");
+        Ok(String::new())
     })
 }
 
@@ -401,7 +367,7 @@ pub fn run() -> Result<(), String> {
     let (hand_tx, hands) = channel();
     let lookout = Lookout::start(s.camera.clone(), s.voice_folder(), s.raise_hand, hand_tx);
     let (name_tx, names) = channel();
-    let caller = Caller::start(s.voice_folder(), s.hey_rachel, name_tx);
+    let caller = Caller::start(s.voice_folder(), s.hey_rachel, || !IN_USE.load(SeqCst), name_tx);
     let (news_tx, versions) = channel();
     let releases = Releases::start(s.new_versions, news_tx);
     let tickets = Arc::new(Tickets::default());
@@ -471,7 +437,7 @@ pub fn run() -> Result<(), String> {
         tell(Mood::Speaking, &format!("Hold {} and talk, or tap it and type.", s.talk_key), "Esc stops a task");
     }
 
-    let halt = || halt(&tickets, &stops);
+    let halt = || halt_all(&tickets, &stops);
     let give = |t: String| {
         if t.trim().is_empty() {
             line.show(Mood::Resting, "", "");
@@ -552,7 +518,7 @@ pub fn run() -> Result<(), String> {
     }
     // The version he was told about, and whether he waits for an answer because he has just switched it on.
     let (mut offered, mut curious) = (String::new(), false);
-    let mut watched = true;
+    let (mut watched, mut listened) = (true, true);
     let mut looked = 0;
     let mut beat = Beat::default();
     loop {
@@ -707,7 +673,8 @@ pub fn run() -> Result<(), String> {
             }
         }
         if by == Some(By::Name) && hearing.as_ref().is_some_and(|h| h.0 .1.is_finished()) {
-            match closes(|| mic::taken_by(&s.no_call)) {
+            let end = if locked() { Act::Forget("The PC was locked.".into()) } else { closes(|| mic::taken_by(&s.no_call)) };
+            match end {
                 Act::Forget(why) => {
                     // Without words there is nothing to tell.
                     if hearing.take().and_then(|h| h.0 .1.join().ok()).is_some_and(|t| t.is_ok_and(|t| !t.is_empty())) {
@@ -717,14 +684,34 @@ pub fn run() -> Result<(), String> {
                 _ => hearing.take().into_iter().for_each(done),
             }
         }
-        if let Ok(c) = names.try_recv() {
+        let c = match names.try_recv() {
+            Ok(c) => Some(c),
+            Err(TryRecvError::Disconnected) if std::mem::take(&mut listened) => Some(Called::Trouble("the part that listens broke".into())),
+            Err(_) => None,
+        };
+        if let Some(c) = c {
             let told = match c {
                 Called::Name(sound, at) => {
                     match opens(at, now_ms(), hearing.as_ref().map(|h| h.1), tickets.at_work(), || mic::taken_by(&s.no_call)) {
                         Act::Listen => {
                             left = None;
                             let on = Arc::new(AtomicBool::new(true));
-                            hearing = Some(((on.clone(), called(ears.clone(), line.clone(), on, sound, s.speak)), By::Name));
+                            let begin = {
+                                let (tickets, stops, mouth, tone) = (tickets.clone(), stops.clone(), mouth.clone(), s.speak);
+                                move || {
+                                    // Another program that only thought may have begun to work in the meantime.
+                                    if tickets.at_work() {
+                                        return false;
+                                    }
+                                    halt_all(&tickets, &stops);
+                                    mouth.hush();
+                                    if tone {
+                                        sound::play(Tone::Listening);
+                                    }
+                                    true
+                                }
+                            };
+                            hearing = Some(((on.clone(), called(ears.clone(), line.clone(), on, sound, begin)), By::Name));
                         }
                         Act::Leave(p) if left.as_ref() != Some(&p) => {
                             line.show(Mood::Unsure, &leave(&p, "for my name", &s.talk_key), NO_CALL);
@@ -759,7 +746,7 @@ pub fn run() -> Result<(), String> {
                     news = Some((Mood::Speaking, words, format!("Click the icon by the clock: Get version {v}"), true));
                     offered = v;
                 }
-                Ok(None) if asked => news = Some((Mood::Speaking, format!("You have the newest version, {}. I ask GitHub once a day.", releases::OURS), String::new(), true)),
+                Ok(None) if asked => news = Some((Mood::Speaking, format!("You have the newest version, {}. From now on I ask GitHub once a day.", releases::OURS), String::new(), true)),
                 Err(e) if asked => news = Some((Mood::Failed, format!("I can't ask for a newer version: {e}. I try again in an hour."), String::new(), true)),
                 _ => {}
             }

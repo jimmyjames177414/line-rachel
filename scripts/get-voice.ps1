@@ -21,7 +21,7 @@ $parts = @(
 )
 # The fingerprints of the parts that are in place. Each is written down when it is whole, so half a part is never taken for one.
 $mark = Join-Path $To 'complete.txt'
-$have = if (Test-Path $mark) { (Get-Content $mark -Raw).Trim() -split ' ' } else { @() }
+$have = @(if (Test-Path $mark) { "$(Get-Content $mark -Raw)".Trim() -split ' ' })
 $left = @($parts | Where-Object { $have -notcontains $_.Sha -or -not (Test-Path (Join-Path $To $_.Name)) })
 if (-not $left) {
   Write-Host "The voice is there already."
@@ -35,11 +35,14 @@ foreach ($p in $left) {
     Invoke-WebRequest -UseBasicParsing -TimeoutSec 60 -Uri $p.Url -OutFile $file
     if ((Get-FileHash $file -Algorithm SHA256).Hash -ne $p.Sha) { throw "The $($p.Name) is not the file it should be. Nothing was unpacked." }
     $out = Join-Path $To $p.Name
+    # From here on it isn't whole.
+    $have = @($have | Where-Object { $_ -and $_ -ne $p.Sha })
+    Set-Content $mark ($have -join ' ')
     if (Test-Path $out) { Remove-Item $out -Recurse -Force }
     New-Item -ItemType Directory -Force $out | Out-Null
     & "$env:SystemRoot\System32\tar.exe" -xf $file -C $out --exclude 'test_wavs' --exclude '*.py'
     if ($LASTEXITCODE -ne 0) { throw "The $($p.Name) could not be unpacked." }
-    $have = @($have | Where-Object { $_ -and $_ -ne $p.Sha }) + $p.Sha
+    $have += $p.Sha
     Set-Content $mark ($have -join ' ')
   } finally {
     Remove-Item $file -ErrorAction SilentlyContinue

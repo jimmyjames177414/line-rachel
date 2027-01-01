@@ -1,5 +1,5 @@
 //! touches: internet
-//! Asks GitHub once a day if there is a newer version of this app, while that is switched on. Nothing is fetched and nothing is
+//! Asks GitHub if there is a newer version of this app, at the start and then once a day, while that is switched on. Nothing is fetched and nothing is
 //! installed: he is told, and a click opens the page.
 use crate::win::{net, now_ms};
 use line_core::newer::newer;
@@ -54,5 +54,5 @@ pub fn ask() -> Answer {
     #[cfg(not(feature = "practice"))]
     let at = ASK;
     let v: serde_json::Value = serde_json::from_str(&net::get(&at, 20)?).map_err(|_| "GitHub gave an answer I can't read")?;
-    Ok(newer(v["tag_name"].as_str().ok_or("GitHub gave an answer without a version")?, OURS))
+    newer(v["tag_name"].as_str().ok_or("GitHub gave an answer without a version")?, OURS)
 }
