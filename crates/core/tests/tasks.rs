@@ -845,3 +845,37 @@ fn the_line_leaves_with_the_window_and_with_esc() {
     pc.stop_at = Some(5_000);
     assert_eq!(run(&mut pc, "circle save"), Ending::Stopped);
 }
+
+#[test]
+fn she_waits_until_his_hands_are_off_and_looks_again() {
+    let mut pc = Pc::new(letter(), &[HELLO]);
+    pc.at_it = 2;
+    let mut looks = 0;
+    // While he was at it, the field got another number.
+    pc.on_look = Some(Box::new(move |pc| {
+        looks += 1;
+        if looks == 3 {
+            pc.screen.items[0].n = 7;
+        }
+    }));
+    assert_eq!(run(&mut pc, "write hello"), Ending::Checked(Outcome::Done));
+    assert_eq!((pc.did, pc.hers), (vec!["type hello".to_string()], false));
+}
+#[test]
+fn a_yes_counts_also_when_he_takes_the_mouse_after_it() {
+    let mut pc = Pc::new(letter(), &[r#"{"check":{"kind":"cannot_tell","why":"x"},"steps":[{"do":"press","n":4}],"last":true}"#]);
+    (pc.at_it, pc.answers) = (2, [true].into());
+    run(&mut pc, "pay it");
+    assert_eq!((pc.asked.len(), pc.did), (1, vec!["press Pay $12".to_string()]));
+}
+#[test]
+fn when_he_takes_over_she_lets_go_and_says_so() {
+    let mut pc = Pc::new(letter(), &[HELLO]);
+    pc.takes_over = true;
+    assert_eq!(run(&mut pc, "write hello"), Ending::Stopped);
+    assert_eq!((pc.did.len(), pc.said, pc.hers), (0, vec!["You took over, so I stopped.".to_string()], false));
+    // Esc is still Esc.
+    let mut pc = Pc::new(letter(), &[HELLO]);
+    pc.stop_at = Some(1);
+    assert_eq!((run(&mut pc, "write hello"), pc.said.len()), (Ending::Stopped, 0));
+}

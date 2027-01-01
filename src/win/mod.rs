@@ -5,6 +5,7 @@ pub mod codex;
 pub mod door;
 pub mod eyes;
 pub mod finder;
+pub mod grip;
 pub mod hands;
 pub mod keys;
 pub mod mic;

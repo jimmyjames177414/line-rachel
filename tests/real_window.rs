@@ -16,7 +16,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 use talk_it_done_desktop::pc::Pc;
 use talk_it_done_desktop::settings::{Model, Settings};
-use talk_it_done_desktop::win::{eyes, eyes::Reader, hands::Hand, keys, paint::Line, stop::Stops, wide, APP};
+use talk_it_done_desktop::win::{eyes, eyes::Reader, grip, hands::Hand, keys, paint::Line, stop::Stops, wide, APP};
 use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
@@ -262,6 +262,54 @@ fn e_esc_stops_the_typing_at_once() {
     tap(VK_ESCAPE);
     nap(100);
     assert!(!h.stops.stopped(), "Esc without a task is not ours");
+}
+
+/// One test, because a program can be watched only once.
+#[test]
+fn e2_when_he_takes_the_mouse_or_a_key_the_typing_ends() {
+    if !real() {
+        return;
+    }
+    let p = Practice::open("grip");
+    let h = hand();
+    grip::watch(vec![VK_ESCAPE.0 as u32, VK_F9.0 as u32], h.stops.clone()).unwrap();
+    let way = |x: i32| INPUT { r#type: INPUT_MOUSE, Anonymous: INPUT_0 { mi: MOUSEINPUT { dx: x, dy: 0, mouseData: 0, dwFlags: MOUSEEVENTF_MOVE, time: 0, dwExtraInfo: 0 } } };
+    let long = "She types and types, and he can take over whenever he likes. ".repeat(6);
+    let s = eyes::look(&h.reader).unwrap();
+    // What comes in the middle of the typing, and whether it is his hand.
+    let cases: [(&str, Vec<INPUT>, bool); 5] = [
+        ("nothing", vec![], false),
+        ("a bump", vec![way(6), way(-5)], false),
+        ("the talk key", vec![input(VK_F9, false), input(VK_F9, true)], false),
+        ("the mouse", vec![way(60)], true),
+        ("a key", vec![input(VK_RIGHT, false), input(VK_RIGHT, true)], true),
+    ];
+    for (what, his, stops) in cases {
+        assert!(h.stops.arm() && grip::look(true), "{what}: Windows must tell about the devices");
+        assert_eq!(grip::still_ms(), u64::MAX, "{what}: a new task knows nothing of before");
+        h.type_text(&find(&s, "Letter"), " ", true).unwrap();
+        assert_eq!(grip::still_ms(), u64::MAX, "{what}: her own keys are not his");
+        grip::at_work(true);
+        let after = std::thread::spawn(move || {
+            nap(150);
+            if !his.is_empty() {
+                unsafe { SendInput(&his, std::mem::size_of::<INPUT>() as i32) };
+            }
+        });
+        let t = Instant::now();
+        let r = h.type_text(&find(&s, "Letter"), &long, true);
+        println!("{what}: {r:?} after {} ms", t.elapsed().as_millis());
+        after.join().unwrap();
+        let there = p.settled(110);
+        assert_eq!((r == Err(Slip::Stopped), h.stops.taken()), (stops, stops), "{what}");
+        assert_eq!(there.len() < long.len(), stops, "{what}: {} of {} letters", there.len(), long.len());
+        assert_eq!(grip::still_ms() < 60_000, stops, "{what}");
+        grip::look(false);
+    }
+    // When no task is at work, nobody looks.
+    send(&[way(60)]);
+    nap(100);
+    assert_eq!(grip::still_ms(), u64::MAX);
 }
 
 #[test]

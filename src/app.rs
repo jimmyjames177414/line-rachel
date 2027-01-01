@@ -12,7 +12,7 @@ use crate::win::sound::{self, Beat, Tone};
 use crate::win::speak::{talking, Mouth};
 use crate::win::stop::Stops;
 use crate::win::tray::{only_copy, Pick, Tray};
-use crate::win::{now_ms, typebox};
+use crate::win::{grip, now_ms, typebox};
 use line_core::commands::wants_to_be_shown;
 use line_core::echo::State;
 use line_core::raise::{Hand, LONGEST_MS};
@@ -142,6 +142,7 @@ fn far(session: &mut Session, pc: &mut Pc, task: &str, to: Reply) -> Ending {
     let end = session.run(pc, task);
     match &end {
         Ending::Stopped if locked() => to.send(State::Locked, "The PC was locked, so I stopped."),
+        Ending::Stopped if pc.stops.taken() => to.send(State::Stopped, "Somebody is using the PC, so I stopped."),
         Ending::Stopped => to.send(State::Stopped, "Stopped."),
         Ending::Shown => to.send(State::Answered, "I showed it on the screen of the PC."),
         _ => to.send(State::of(&end), pc.said()),
@@ -271,6 +272,7 @@ pub fn run() -> Result<(), String> {
                 session.from_far(is_far);
                 // First the signal goes down, then the number is looked at. A stop does it the other way round, so none is lost.
                 let end = if stops.arm() && tickets.alive(n) {
+                    grip::look(s.let_go);
                     match to {
                         Some(to) => far(&mut session, &mut pc, &task, to),
                         None => session.run(&mut pc, &task),
@@ -281,9 +283,10 @@ pub fn run() -> Result<(), String> {
                     Ending::Stopped
                 };
                 // A task that a new one replaced says nothing more: by then the talk key has had its own tone.
-                if s.speak && !is_far && end == Ending::Stopped && tickets.alive(n) {
+                if s.speak && !is_far && end == Ending::Stopped && tickets.alive(n) && !stops.taken() {
                     sound::play(Tone::Stopped);
                 }
+                grip::look(false);
                 tickets.end();
                 if !tickets.busy() {
                     stops.disarm();
@@ -359,6 +362,10 @@ pub fn run() -> Result<(), String> {
     let mut left = None;
     // What the camera has to say: mood, words, hint, and whether it is said aloud. It waits until nobody needs the panel.
     let mut news: Option<(Mood, String, String, bool)> = None;
+    const ESC: u32 = 0x1B;
+    if let Err(e) = grip::watch(vec![key, ESC], stops.clone()) {
+        news = Some((Mood::Failed, format!("I can't notice when you take the mouse: {e}. Esc stops me."), String::new(), false));
+    }
     if s.from_echo {
         match Door::open(room.clone()) {
             Ok(d) => (door, echo) = (Some(d), true),

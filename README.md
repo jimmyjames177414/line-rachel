@@ -52,6 +52,8 @@ She takes back the last task: text she typed, files she moved, the volume, the s
 
 The stop is **a second small program of its own**, so it works even when the app hangs. If the app hangs while it is sending keys, it is closed within a fraction of a second, and no key stays held down. After Esc nothing more is sent; on a slow PC a few letters that were already on their way may still appear. `Ctrl+Alt+Shift+Esc` closes the app at any time.
 
+**Take the mouse, and she lets go.** When you move it, click or press a key while she points, presses or types, she stops and says so. While she is still thinking, you can go on working: before each step she waits until your hands are still. [More about that](docs/details.md#when-you-take-over).
+
 ### She puts files where they belong
 
 <img src="docs/pictures/move-a-file.gif" width="640" alt="Somebody says: Move the recipe to my documents. Line Rachel asks: Shall I move recipe.pdf from Downloads to Documents? One yes counts for all such moves in this task. The person holds F9, the file changes its folder, and she says: I moved recipe.pdf to Documents at 9:14 AM. I checked both places.">
@@ -121,7 +123,7 @@ flowchart LR
 - **Pages can't give her orders.** After she has read a page, a mail or a document, or looked at a picture, she asks before she acts anywhere else, unless you named that program or site yourself.
 - **Rules only add questions.** The rules are plain code and are read before every step the AI plans. A rule can add a question and never take one away.
 - **No stop, no work.** If the stop program is gone, the app does nothing at all.
-- **Tested where it counts.** More than 150 tests of the thinking part, and 21 on real windows, most of them with real keys, on GitHub's Windows machine. In one of them the AI lies about being done, and it is found out. In another, 2,000 made-up tasks run on a pretend PC that breaks at random, and "done" is only allowed when it is true.
+- **Tested where it counts.** More than 150 tests of the thinking part, and 22 on real windows, most of them with real keys, on GitHub's Windows machine. In one of them the AI lies about being done, and it is found out. In another, 2,000 made-up tasks run on a pretend PC that breaks at random, and "done" is only allowed when it is true.
 
 ## What she can't do yet
 
@@ -169,6 +171,7 @@ More about [files](docs/details.md#files), [Show me](docs/details.md#show-me), [
 | `scripts/setup.iss` | The setup file. `scripts/try-setup.ps1` tries it on GitHub's machine |
 | `scripts/pictures` | Makes the pictures on this page again, without opening a window: `scripts/pictures/make.sh` |
 | `crates/core/src/aloud.rs`, `src/win/voice.rs` | What she says, written for the ear, and her voice |
+| `crates/core/src/grip.rs`, `src/win/grip.rs` | When you take the mouse or the keys, and who notices it |
 | `crates/core/src/raise.rs`, `src/lookout.rs` | What a raised hand is, and who watches for it. `tests/hands` has drawn hands to try it on |
 | `look` | Rachel's drawing as numbers, ten seconds of her voice, and the two small models that find a hand |
 

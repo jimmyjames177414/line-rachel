@@ -25,6 +25,9 @@ const QUIET_MS: u64 = 90_000;
 /// So long the line stays around what he asked to see.
 const CIRCLE_MS: u64 = 12_000;
 
+/// He had the mouse or the keys in his hand, so he doesn't need to be told who stopped it, only that it did.
+const TOOK_OVER: &str = "You took over, so I stopped.";
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Ending {
     Checked(Outcome),
@@ -304,6 +307,9 @@ impl Session {
                     continue;
                 }
             }
+            if w.my_turn() {
+                continue;
+            }
             w.show(Mood::Pointing(i.area.0, i.area.1, i.area.2, i.area.3), &what);
             w.wait(POINT_MS);
             if w.stopped() {
@@ -313,6 +319,7 @@ impl Session {
                 Some(old) => w.type_text(i, old, true),
                 None => w.take_out(i, &text),
             };
+            w.let_go();
             w.note("step", "take-back");
             let over = t.over().is_some();
             // Typing an old text takes a while and can end anywhere. Taking a text out is one key, and only "ok" says it went out.
@@ -849,6 +856,9 @@ impl Session {
                     }
                 }
             }
+            if w.my_turn() {
+                continue;
+            }
             if let Some(i) = &item {
                 w.show(Mood::Pointing(i.area.0, i.area.1, i.area.2, i.area.3), &what);
                 w.wait(POINT_MS);
@@ -867,6 +877,7 @@ impl Session {
                 (Step::Bring { .. }, _) => other.map(|o| w.bring(o)).unwrap_or(Ok(())),
                 _ => Ok(()),
             };
+            w.let_go();
             w.note("step", kind(&step));
             if let Some(o) = other.filter(|_| r.is_ok()) {
                 trail.brought = true;
@@ -1155,7 +1166,11 @@ fn tell(w: &mut dyn Viewer, mood: Mood, words: &str) {
 
 fn stopped(w: &mut dyn Viewer) -> Ending {
     w.hush();
-    w.show(Mood::Resting, "Stopped");
+    if w.let_go() {
+        tell(w, Mood::Unsure, TOOK_OVER);
+    } else {
+        w.show(Mood::Resting, "Stopped");
+    }
     Ending::Stopped
 }
 

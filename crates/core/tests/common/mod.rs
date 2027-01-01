@@ -72,6 +72,12 @@ pub struct Pc {
     moving: Option<Moved>,
     /// The checks can't be read.
     pub blind: bool,
+    /// So often she finds him at the mouse and has to wait.
+    pub at_it: u32,
+    /// He takes the mouse while she does her next step.
+    pub takes_over: bool,
+    /// Between `my_turn` and `let_go`: only then his hands stop her.
+    pub hers: bool,
     /// Runs before every look.
     pub on_look: Option<Hook>,
     /// Runs while he is being asked.
@@ -94,6 +100,8 @@ impl Pc {
         if self.stopped() {
             return (false, Err(Slip::Stopped));
         }
+        let touches = ["press ", "type ", "take out ", "keys ", "bring ", "scroll"].iter().any(|w| what.starts_with(w));
+        assert!(self.hers || !touches, "{what}: his hands could not have stopped that");
         self.did.push(what);
         match self.slips.pop_front() {
             Some(s) => (self.late && !self.limp, Err(s)),
@@ -322,6 +330,19 @@ impl Human for Pc {
             Some(true) => Answer::Yes(Consent::from_a_key()),
             _ => Answer::No,
         }
+    }
+    fn my_turn(&mut self) -> bool {
+        self.hers = true;
+        let waits = self.at_it > 0;
+        self.at_it = self.at_it.saturating_sub(1);
+        if self.takes_over && !waits {
+            self.stop_at = Some(self.now);
+        }
+        waits
+    }
+    fn let_go(&mut self) -> bool {
+        self.hers = false;
+        self.takes_over && self.stop_at.is_some()
     }
     fn stopped(&mut self) -> bool {
         self.stop_at.is_some_and(|t| self.now >= t)
