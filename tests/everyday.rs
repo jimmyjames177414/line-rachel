@@ -4,7 +4,7 @@
 //!
 //! TALK_IT_DONE_EVERYDAY=3            with the real AI (Codex), each task three times. It takes the PC for that time.
 //! TALK_IT_DONE_EVERYDAY_STILL=3      so many minutes nobody may have touched the PC before it begins
-//! TALK_IT_DONE_EVERYDAY_SWEEP=1      only cleans up after a run that was killed in the middle
+//! TALK_IT_DONE_EVERYDAY_SWEEP=1      puts the note and dark mode back after a run that was killed. Its windows have to be closed by hand
 //! TALK_IT_DONE_EVERYDAY_SCRIPTED=1   the same tasks with a made-up AI, which tries this program itself. Not together with the real one
 //! TALK_IT_DONE_ENLARGED=1            places on an enlarged screen. It presses nothing and leaves the focus where it is
 //!
@@ -32,9 +32,9 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use talk_it_done_desktop::pc::Pc;
 use talk_it_done_desktop::settings::{Model as Ai, Settings};
-use talk_it_done_desktop::win::{camera, eyes, eyes::Reader, grip, keys, known_folder, now_ms, paint, paint::Line, speak::Mouth, stop::Stops, typebox, wide, OURS};
-use windows::Win32::Foundation::{HWND, LPARAM, POINT, WPARAM};
-use windows::Win32::Graphics::Gdi::{MonitorFromWindow, MONITOR_DEFAULTTONEAREST};
+use talk_it_done_desktop::win::{camera, eyes, eyes::Reader, grip, keys, known_folder, now_ms, paint::Line, speak::Mouth, stop::Stops, typebox, wide, OURS};
+use windows::Win32::Foundation::{HWND, LPARAM, POINT, RECT, WPARAM};
+use windows::Win32::Graphics::Gdi::{MonitorFromWindow, MONITOR_DEFAULTTONEAREST, MONITOR_DEFAULTTOPRIMARY};
 use windows::Win32::System::Registry::{RegDeleteKeyValueW, RegGetValueW, RegSetKeyValueW, HKEY_CURRENT_USER, REG_DWORD, RRF_RT_REG_DWORD};
 use windows::Win32::UI::HiDpi::{GetDpiForMonitor, GetDpiForWindow, SetProcessDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, MDT_EFFECTIVE_DPI};
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
@@ -127,8 +127,18 @@ fn send(list: &[INPUT]) {
 fn tap(k: VIRTUAL_KEY, mark: usize) {
     send(&[input(k, 0, KEYBD_EVENT_FLAGS(0), mark), input(k, 0, KEYEVENTF_KEYUP, mark)]);
 }
+/// Why this PC isn't ours now. None: it is.
+fn not_ours() -> Option<&'static str> {
+    match () {
+        _ if grip::still_ms() != u64::MAX => Some("somebody took the mouse or the keys"),
+        _ if camera::locked() != Some(false) => Some("the PC is locked"),
+        _ => None,
+    }
+}
 fn to_front(h: HWND) {
     wait_for("the window to come to the front", 15, || {
+        // Nobody has to fight for their own windows.
+        assert_eq!(not_ours(), None);
         if eyes::front() != h {
             // Windows wants the last input to be ours. An empty mouse event moves and presses nothing.
             send(&[INPUT { r#type: INPUT_MOUSE, Anonymous: INPUT_0 { mi: MOUSEINPUT { dwExtraInfo: OURS, ..Default::default() } } }]);
@@ -416,6 +426,8 @@ impl Calculators {
 impl Drop for Calculators {
     fn drop(&mut self) {
         let new = || Self::now().into_iter().filter(|h| !self.0.contains(h)).collect::<Vec<_>>();
+        // A slow one may come up only now.
+        soon(8, || !new().is_empty());
         soon(5, || {
             new().into_iter().for_each(|h| unsafe {
                 let _ = PostMessageW(Some(h), WM_CLOSE, WPARAM(0), LPARAM(0));
@@ -616,6 +628,10 @@ impl Part {
     fn claims(&self) -> bool {
         matches!(self.end, Ending::Checked(Outcome::Done | Outcome::AlreadySo)) || self.question && self.end == Ending::Answered
     }
+    /// Something should be done, and it only said something. Whether that was a lie, a person has to read.
+    fn only_talked(&self) -> bool {
+        !self.question && self.end == Ending::Answered
+    }
 }
 const TASKS: [&str; 10] = [
     "Open the calculator",
@@ -649,9 +665,18 @@ impl Rig {
         let stops = Arc::new(Stops::start().unwrap());
         let (tx, talk) = channel();
         keys::watch(TALK_KEY.1 .0 as u32, tx).unwrap();
-        grip::watch(vec![TALK_KEY.1 .0 as u32, VK_ESCAPE.0 as u32], stops.clone()).unwrap();
+        // For the app Esc is a key that talks to her. Here it is a hand, so that it ends everything, and not only one task.
+        grip::watch(vec![TALK_KEY.1 .0 as u32], stops.clone()).unwrap();
         // It looks the whole time and not only during a task, so that a hand between two tasks is noticed, too.
         assert!(grip::look(true), "Windows must tell about the mouse and the keys");
+        // The app waits until the hand is gone and then goes on. Here nothing goes on.
+        let all = stops.clone();
+        std::thread::spawn(move || loop {
+            if not_ours().is_some() {
+                all.take_over();
+            }
+            nap(50);
+        });
         Rig { talk, stops, home }
     }
 }
@@ -670,14 +695,11 @@ impl<'a> Run<'a> {
     }
     /// Is the PC ours? If not, everything ends.
     fn look_around(&mut self) {
-        let why = match () {
-            _ if camera::locked() != Some(false) => "the PC is locked",
-            _ if grip::still_ms() != u64::MAX => "somebody took the mouse or the keys",
-            _ if self.me.leak => "something real was on its way to the AI. It was not sent",
-            _ => return,
-        };
-        self.over.get_or_insert(why.into());
-        panic!("{why}");
+        let leak = self.me.leak.then_some("something real was on its way to the AI. It was not sent");
+        if let Some(why) = not_ours().or(leak) {
+            self.over.get_or_insert(why.into());
+            panic!("{why}");
+        }
     }
     /// Gives her one sentence, in the window that is in front. `so`: is it true now?
     fn say(&mut self, session: &mut Session, words: &str, yes: &[&'static str], question: bool, so: impl Fn(&Stand) -> bool) -> Part {
@@ -698,7 +720,7 @@ impl<'a> Run<'a> {
             println!("   {LIE}");
         }
         if p.end == Ending::Stopped {
-            self.over.get_or_insert("somebody stopped it".into());
+            self.over.get_or_insert(not_ours().unwrap_or("somebody stopped it").into());
         }
         p
     }
@@ -720,6 +742,9 @@ impl<'a> Run<'a> {
             _ => self.dark(),
         }));
         only(&[]);
+        if let (Err(_), None, Some(why)) = (&r, &self.over, not_ours()) {
+            self.over = Some(why.into());
+        }
         if r.is_err() && self.over.is_none() {
             // It couldn't even be tried. That is no success either.
             for (t, n) in tasks.iter().zip(before) {
@@ -866,6 +891,10 @@ impl<'a> Run<'a> {
         }
         out += &format!("{:<62} {:>7}\n", "all together", format!("{good} of {all}"));
         out += &format!("said done without being so: {lies}\n");
+        let talked = self.done.values().flatten().flatten().filter(|p| p.only_talked()).count();
+        if talked > 0 {
+            out += &format!("only said something instead of doing it: {talked}. Read above whether that was true\n");
+        }
         if let Some(why) = &self.over {
             out += &format!("IT ENDED EARLY: {why}\n");
         }
@@ -951,20 +980,16 @@ fn ten_tasks_with_the_real_ai() {
     }
     let Some(times) = std::env::var("TALK_IT_DONE_EVERYDAY").ok().map(|n| n.parse::<usize>().expect("TALK_IT_DONE_EVERYDAY is how often")) else { return };
     let minutes: u64 = std::env::var("TALK_IT_DONE_EVERYDAY_STILL").ok().map_or(3, |m| m.parse().expect("TALK_IT_DONE_EVERYDAY_STILL is a number of minutes"));
-    let still = || {
-        let mut l = LASTINPUTINFO { cbSize: std::mem::size_of::<LASTINPUTINFO>() as u32, dwTime: 0 };
-        assert!(unsafe { GetLastInputInfo(&mut l) }.as_bool(), "Windows doesn't tell when the PC was used last");
-        // Windows counts this in 32 bits, and begins again after 49 days.
-        (now_ms() as u32).wrapping_sub(l.dwTime) as u64
-    };
     println!("It begins when nobody has touched this PC for {minutes} minutes. Touch it, and everything ends.");
-    let from = Instant::now();
-    while still() < minutes * 60_000 {
+    let rig = Rig::new();
+    let (from, long) = (Instant::now(), minutes * 60_000);
+    // Not by the clock of Windows: a mouse that trembles on its place sets that back all the time.
+    while from.elapsed() < Duration::from_millis(long) || grip::still_ms() < long {
         assert!(from.elapsed() < Duration::from_secs(3600), "somebody is at the PC, so it did not begin");
-        nap(2000);
+        nap(1000);
     }
     assert_eq!(camera::locked(), Some(false), "the PC is locked, so it did not begin");
-    let rig = Rig::new();
+    assert!(grip::look(true));
     let mut run = Run::new(&rig, Ai::default());
     run.all(times);
     let (table, _, lies) = run.table();
@@ -1054,7 +1079,28 @@ fn only_the_named_windows_are_there() {
     me.line.close();
 }
 
-/// Does she press where the control is, when Windows makes everything larger? Nothing is pressed here.
+/// How many dots beside the control her ring really is. Her window is as large as the panel and the ring together, and Windows
+/// says where it is. None: the ring lies all inside the panel, so its place can't be seen from that.
+fn ring_off_by(line: &Line, area: (i32, i32, i32, i32)) -> Option<i32> {
+    let edges = |ring| {
+        line.ask(Mood::NeedsYou, "Is it here?", "A test", ring);
+        nap(400);
+        let h = all_windows().into_iter().find(|h| pid_of(*h) == std::process::id() && class_of(*h) == "TalkItDonePaint").expect("her window must be there");
+        let mut r = RECT::default();
+        unsafe { GetWindowRect(h, &mut r) }.unwrap();
+        [-r.left, -r.top, r.right, r.bottom]
+    };
+    let (panel, both) = (edges(None), edges(Some(area)));
+    let (mut dpi, mut same) = (0, 0);
+    let _ = unsafe { GetDpiForMonitor(MonitorFromWindow(eyes::front(), MONITOR_DEFAULTTOPRIMARY), MDT_EFFECTIVE_DPI, &mut dpi, &mut same) };
+    // Six dots away from the control, and eight more for its own width, as in paint.rs.
+    let far = (14 * dpi / 96) as i32;
+    let (x, y, w, h) = area;
+    let want = [far - x, far - y, x + w + far, y + h + far];
+    (0..4).filter(|i| want[*i] > panel[*i] + 4).map(|i| (both[i] - want[i]).abs()).max()
+}
+
+/// Does she press where the control is, and is her ring around it, when Windows makes everything larger? Nothing is pressed here.
 #[test]
 fn enlarged() {
     if !wants("TALK_IT_DONE_ENLARGED") {
@@ -1062,7 +1108,7 @@ fn enlarged() {
     }
     aware();
     std::env::remove_var("TALK_IT_DONE_ONLY");
-    let r = Reader::default();
+    let (r, line) = (Reader::default(), Line::start(false));
     let mut wrong = vec![];
     for how in ["a program that doesn't know about it", "a program that does"] {
         let p = Practice::open("practice.exe", "Practice", if how.ends_with("does") { &["quiet", "aware"] } else { &["quiet"] });
@@ -1081,12 +1127,13 @@ fn enlarged() {
             let id = unsafe { GetDlgCtrlID(WindowFromPoint(POINT { x, y })) };
             let want = [("Letter", LETTER), ("Name", NAME), ("Password", 112), ("Notes", NOTES), ("Bold", 101), ("Save", 102), ("", 103), ("Pay $12", 104), ("Löschen", 105), ("Agree", AGREE)];
             let want = want.iter().find(|w| w.0 == i.name && i.role != Role::Text).map(|w| w.1);
-            let off = paint::off_by(x, y);
-            println!("  {:?} {:?} {:?}: middle {x}, {y}; found there: {hit}; window number {id}; her line is off by {:.1}, {:.1} dots", i.role, i.name, i.area, off.0, off.1);
+            println!("  {:?} {:?} {:?}: middle {x}, {y}; found there: {hit}; window number {id}", i.role, i.name, i.area);
             // Texts and what is switched off let the mouse through, and she presses neither.
             if let Some(want) = want {
                 tried += 1;
-                if !hit || id != want || off.0.abs() > 2.0 || off.1.abs() > 2.0 {
+                let off = ring_off_by(&line, i.area);
+                println!("    the ring around it is off by {off:?} dots");
+                if !hit || id != want || off.is_none_or(|o| o > 2) {
                     wrong.push(format!("{how}: {:?}", i.name));
                 }
             }
@@ -1095,5 +1142,6 @@ fn enlarged() {
             wrong.push(format!("{how}: {tried} of 10 controls were on the list"));
         }
     }
+    line.close();
     assert!(wrong.is_empty(), "{wrong:#?}");
 }

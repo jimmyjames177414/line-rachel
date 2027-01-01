@@ -70,6 +70,20 @@ fn a_step_that_did_nothing_is_never_called_done() {
     assert!(pc.said[0].starts_with("That did not work"));
 }
 #[test]
+fn an_answer_after_steps_is_no_way_around_the_check() {
+    let step = HELLO.replace(r#""last":true"#, r#""last":false"#);
+    let claim = r#"{"answer":"I wrote hello."}"#;
+    let mut pc = Pc::new(letter(), &[&step, claim, claim]);
+    pc.limp = true;
+    assert!(matches!(run(&mut pc, "write hello"), Ending::Checked(Outcome::NotDone(_))));
+    assert!(pc.sent[2].contains("Not done yet"));
+    assert!(pc.said.len() == 1 && pc.said[0].starts_with("That did not work") && !pc.said[0].contains("I wrote"), "{:?}", pc.said);
+
+    let mut pc = Pc::new(letter(), &[&step, r#"{"answer":"It has five letters."}"#]);
+    assert_eq!(run(&mut pc, "write hello and tell me how long it is"), Ending::Checked(Outcome::Done));
+    assert!(pc.said[0].starts_with("It has five letters. Done at ") && pc.said[0].contains("I checked"), "{:?}", pc.said);
+}
+#[test]
 fn what_cannot_be_read_is_unsure() {
     let mut pc = Pc::new(letter(), &[HELLO]);
     pc.blind = true;

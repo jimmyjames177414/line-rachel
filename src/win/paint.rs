@@ -135,9 +135,9 @@ impl Line {
                 alpha = 0.0;
             }
             let (area, scale) = *home.get_or_insert_with(|| place());
-            let origin = corner(&area, scale);
+            let origin = ((area.left + area.right) as f32 / 2.0 - W * scale / 2.0, area.bottom as f32 - H * scale - 10.0 * scale);
             let target = match w.mood {
-                Mood::Pointing(x, y, tw, th) => Some((on_panel(x, origin.0, scale), on_panel(y, origin.1, scale), tw as f32 / scale, th as f32 / scale)),
+                Mood::Pointing(x, y, tw, th) => Some(((x as f32 - origin.0) / scale, (y as f32 - origin.1) / scale, tw as f32 / scale, th as f32 / scale)),
                 _ => None,
             };
             let t = now as f32 / 1000.0;
@@ -150,9 +150,9 @@ impl Line {
             look.set(w.mood);
             look.talk(if speak::talking() { loud } else { 0.0 });
             let dots = look.frame(dt, Signals { loud, target }).to_vec();
-            let ring = w.ring.map(|(x, y, tw, th)| (on_panel(x, origin.0, scale) - 6.0, on_panel(y, origin.1, scale) - 6.0, tw as f32 / scale + 12.0, th as f32 / scale + 12.0));
+            let ring = w.ring.map(|(x, y, tw, th)| ((x as f32 - origin.0) / scale - 6.0, (y as f32 - origin.1) / scale - 6.0, tw as f32 / scale + 12.0, th as f32 / scale + 12.0));
             if let Some((p, at)) = canvas.picture(&dots, scale, &w, ring, alpha) {
-                push(h, &p, on_screen(origin, at));
+                push(h, &p, (origin.0 as i32 + at.0, origin.1 as i32 + at.1));
             }
             if !shown {
                 let _ = SetWindowPos(h, Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
@@ -179,34 +179,6 @@ unsafe fn place() -> (RECT, f32) {
     let _ = GetDpiForMonitor(m, MDT_EFFECTIVE_DPI, &mut x, &mut y);
     let wide = (i.rcWork.right - i.rcWork.left) as f32;
     (i.rcWork, (x as f32 / 96.0).min(wide / (W + 40.0)))
-}
-
-/// Where the corner of the panel lies on the desktop.
-fn corner(area: &RECT, scale: f32) -> (f32, f32) {
-    ((area.left + area.right) as f32 / 2.0 - W * scale / 2.0, area.bottom as f32 - H * scale - 10.0 * scale)
-}
-/// A place on the desktop, seen from that corner and in the size she is drawn in.
-fn on_panel(at: i32, corner: f32, scale: f32) -> f32 {
-    (at as f32 - corner) / scale
-}
-/// The corner of a picture, in whole dots.
-fn whole_dots(l: f32, t: f32, k: f32) -> (i32, i32) {
-    ((l * k) as i32, (t * k) as i32)
-}
-/// Where that picture goes on the desktop.
-fn on_screen(corner: (f32, f32), picture: (i32, i32)) -> (i32, i32) {
-    (corner.0 as i32 + picture.0, corner.1 as i32 + picture.1)
-}
-/// How many dots beside this place of the desktop something lands that is drawn for it, when it is the upper left end of the
-/// picture or lies inside the panel's. Nothing is drawn for that. For the tests.
-#[cfg(feature = "practice")]
-pub fn off_by(x: i32, y: i32) -> (f32, f32) {
-    let (area, k) = unsafe { place() };
-    let from = corner(&area, k);
-    let at = (on_panel(x, from.0, k), on_panel(y, from.1, k));
-    let (l, t) = (at.0.min(0.0), at.1.min(0.0));
-    let to = on_screen(from, whole_dots(l, t, k));
-    (to.0 as f32 + (at.0 - l) * k - x as f32, to.1 as f32 + (at.1 - t) * k - y as f32)
 }
 
 #[derive(Default)]
@@ -264,7 +236,7 @@ impl Canvas {
         }
         eyes(&mut p, dots, alpha, to);
         self.words(&mut p, &wish.words, &wish.hint, k, alpha, (-l * k, -t * k), mood);
-        Some((p, whole_dots(l, t, k)))
+        Some((p, ((l * k) as i32, (t * k) as i32)))
     }
 
     #[allow(clippy::too_many_arguments)]

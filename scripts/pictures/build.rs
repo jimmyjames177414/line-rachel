@@ -19,7 +19,6 @@ fn main() {
         "#[allow(dead_code)]",
         between(&paint, "#[derive(Clone, Debug)]\nstruct Wish", "/// What the rest of the app talks to."),
         between(&paint, "const FADE_AFTER_MS", "impl Line {"),
-        between(&paint, "fn whole_dots(", "/// Where that picture goes"),
         between(&paint, "#[derive(Default)]\nstruct Canvas", "fn sheet("),
         between(&pc, "/// So long he has to hold the key", "/// Shorter than this is a tap"),
         between(&pc, "fn aloud(", "/// Did this hold begin"),

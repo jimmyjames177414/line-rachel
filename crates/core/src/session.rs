@@ -604,12 +604,14 @@ impl Session {
                 }
             };
 
-            let mut last = false;
+            let (mut last, mut answer) = (false, None);
             match reply {
-                Reply::Answer(a) => {
+                Reply::Answer(a) if !acted => {
                     tell(w, Mood::Speaking, &a);
                     return Ending::Answered;
                 }
+                // After steps it may say "I did it". So the PC looks first, as always.
+                Reply::Answer(a) => (last, answer) = (true, Some(a)),
                 Reply::Question(q) => {
                     tell(w, Mood::NeedsYou, &q);
                     return Ending::Asked;
@@ -777,7 +779,7 @@ impl Session {
                     say_first = format!("Not done yet: the PC looked, and {} is not so. Go on, or say why you can't.", c.words());
                     continue;
                 }
-                return conclude(w, c, settle(c, before, &after, acted));
+                return conclude(w, c, settle(c, before, &after, acted), answer);
             }
         }
         broke(w, "it took too many steps")
@@ -1304,10 +1306,11 @@ fn finish(w: &mut dyn Viewer, c: &Check, before: &Reading, acted: bool) -> Endin
     if w.stopped() {
         return stopped(w);
     }
-    conclude(w, c, settle(c, before, &after, acted))
+    conclude(w, c, settle(c, before, &after, acted), None)
 }
 
-fn conclude(w: &mut dyn Viewer, c: &Check, o: Outcome) -> Ending {
+/// `answer`: what the AI had to say after its steps. When it is seen that they didn't work, it isn't passed on.
+fn conclude(w: &mut dyn Viewer, c: &Check, o: Outcome, answer: Option<String>) -> Ending {
     let mood = match o {
         Outcome::Done | Outcome::AlreadySo => Mood::Done,
         Outcome::NotDone(_) => Mood::Failed,
@@ -1315,9 +1318,10 @@ fn conclude(w: &mut dyn Viewer, c: &Check, o: Outcome) -> Ending {
     };
     let at = w.time_of_day();
     let words = o.say(c, &at);
-    w.show(mood, &words);
+    let first = answer.filter(|_| !matches!(o, Outcome::NotDone(_))).map(|a| a + " ").unwrap_or_default();
+    w.show(mood, &format!("{first}{words}"));
     // On the panel it is short. Aloud there is somebody who did it.
-    w.say(&if o == Outcome::Done { somebody(&words) } else { words });
+    w.say(&format!("{first}{}", if o == Outcome::Done { somebody(&words) } else { words }));
     Ending::Checked(o)
 }
 
