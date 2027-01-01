@@ -30,6 +30,10 @@ She asks before she does. One yes counts for every move in that task, until she 
 
 After typing, the AI is told to stop there. Save, Send and the like are only for when you ask for exactly that.
 
+## One yes for the whole window
+
+When she can't read what a button says, she asks once. That yes counts for all such buttons in the same window and on the same site, until the task ends. For Claude Code the task ends when it has wanted nothing for two minutes. A price, a word such as delete, a shortcut she doesn't know, and every button in mail, chats and shops, or beside a box to write a message in, ask each time. So does a nameless button when a browser doesn't tell which page it shows. Going to another tab of the browser needs no question, but what she does there can.
+
 ## Other windows
 
 At first the AI gets only the window in front. When the task needs more, it can ask for two things:
@@ -69,7 +73,7 @@ After each press the AI gets the new list of buttons, at most 20 times. It ends 
 
 Switch it on with **Raise a hand to talk (camera)** in the menu of the icon by the clock, or with `"raise_hand": true` in the settings. The panel says which camera is on.
 
-- **What counts:** an open hand, the palm or the back of it, with the fingers up. It takes about half a second. Two notes up tell you that she listens.
+- **What counts:** an open hand, the palm or the back of it, with the fingers up, for two seconds. Two notes up tell you that she listens, so speak after them.
 - **When it ends:** the hand is down, or a fist, for most of a second. While you talk it may lean and move. What was heard is then done, as if you had let go of F9. That also holds when you raised your hand without meaning it, so switch this off when you talk with somebody in the room.
 - **What doesn't count:** a hand that holds a phone or a cup, points, or shows a thumb. A hand that was there when the camera started has to go away first. After a minute she stops listening and does nothing with what she heard. If a poster with a raised hand hangs in view, turn the camera: every time somebody walks past it, it counts as a new one.
 - **While she works on something it does nothing.** It doesn't stop her, and when she asks for a yes, only the key counts. To stop her, press Esc or hold F9.

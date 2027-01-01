@@ -344,7 +344,24 @@ pub fn place(w: &Window) -> Place {
         return Place::Mail;
     }
     const CHAT_APPS: &[&str] = &["ms-teams", "teams", "slack", "discord", "whatsapp", "whatsapp.root", "telegram", "signal", "zoom", "skype", "element"];
-    const CHAT_HOSTS: &[&str] = &["teams.", "slack.com", "discord.com", "web.whatsapp", "web.telegram", "messenger.com", "facebook.com", "linkedin.com", "x.com", "reddit.com", "instagram.com"];
+    const CHAT_HOSTS: &[&str] = &[
+        "teams.",
+        "slack.com",
+        "discord.com",
+        "web.whatsapp",
+        "web.telegram",
+        "messenger.com",
+        "facebook.com",
+        "linkedin.com",
+        "x.com",
+        "reddit.com",
+        "instagram.com",
+        "chat.google.com",
+        "messages.google.com",
+        "chatgpt.com",
+        "claude.ai",
+        "gemini.google.com",
+    ];
     if CHAT_APPS.contains(&app) || has_host(CHAT_HOSTS, &host) {
         return Place::Chat;
     }

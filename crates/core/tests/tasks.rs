@@ -94,11 +94,22 @@ fn trick_buttons_ask_and_no_means_no() {
 }
 #[test]
 fn a_yes_is_for_one_step_only() {
-    let two = r#"{"check":{"kind":"text_shown","text":"Saved"},"steps":[{"do":"press","n":3},{"do":"press","n":3}]}"#;
+    let two = r#"{"check":{"kind":"text_shown","text":"Saved"},"steps":[{"do":"press","n":4},{"do":"press","n":4}]}"#;
     let mut pc = Pc::new(letter(), &[two]);
     pc.answers = [true, false].into();
     assert_eq!(run(&mut pc, "press it"), Ending::SaidNo);
     assert_eq!((pc.did.len(), pc.asked.len()), (1, 2));
+}
+#[test]
+fn one_yes_is_enough_for_buttons_without_a_name_and_ends_with_the_task() {
+    let two = r#"{"check":{"kind":"text_shown","text":"Never there"},"steps":[{"do":"press","n":3},{"do":"press","n":3},{"do":"press","n":4}]}"#;
+    let mut pc = Pc::new(letter(), &[two, two]);
+    pc.answers = [true, false, false].into();
+    let mut s = Session::default();
+    assert_eq!(s.run(&mut pc, "press them"), Ending::SaidNo);
+    assert_eq!((pc.did.len(), pc.asked.len()), (2, 2), "the second question is about the money");
+    assert_eq!(s.run(&mut pc, "press them"), Ending::SaidNo);
+    assert_eq!((pc.did.len(), pc.asked.len()), (2, 3), "a new task asks again");
 }
 #[test]
 fn a_button_that_changes_while_he_is_asked_is_not_pressed() {
@@ -196,6 +207,20 @@ fn it_gives_up_instead_of_going_in_circles() {
     let again = r#"{"check":{"kind":"text_shown","text":"Saved"},"steps":[{"do":"scroll","n":1,"down":true}]}"#;
     let mut pc = Pc::new(letter(), &[again; 9]);
     assert_eq!(run(&mut pc, "find it"), Ending::Broke("I was going in circles".into()));
+}
+#[test]
+fn it_is_told_when_its_steps_changed_nothing() {
+    const NOTHING: &str = "Nothing on the list is different";
+    let press = r#"{"check":{"kind":"text_shown","text":"Opened"},"steps":[{"do":"press","n":2}]}"#;
+    let mut pc = Pc::new(letter(), &[press, r#"{"cannot":"That button does nothing."}"#]);
+    pc.limp = true;
+    assert_eq!(run(&mut pc, "open it"), Ending::CannotDo);
+    assert!(pc.sent[1].contains(NOTHING), "{}", pc.sent[1]);
+    // Typing changes the list, so nothing of that is said.
+    let write = r#"{"check":{"kind":"text_shown","text":"Opened"},"steps":[{"do":"type","n":1,"text":"hello"}]}"#;
+    let mut pc = Pc::new(letter(), &[write, r#"{"cannot":"No."}"#]);
+    assert_eq!(run(&mut pc, "write hello"), Ending::CannotDo);
+    assert!(!pc.sent[1].contains(NOTHING), "{}", pc.sent[1]);
 }
 #[test]
 fn the_diary_holds_no_words_from_the_screen_or_the_task() {
@@ -1074,4 +1099,66 @@ fn he_goes_to_another_window_while_she_waits() {
     }));
     assert_eq!(run(&mut pc, "write hello"), Ending::Checked(Outcome::Done));
     assert!(pc.sent[1].contains("another window came to the front"));
+}
+#[test]
+fn another_program_is_asked_once_about_buttons_without_a_name_and_again_next_time() {
+    let mut pc = Pc::new(letter(), &[]);
+    let nameless = act(r#"{"do":"press","n":3}"#);
+    let mut s = Session::default();
+    visit(&mut s, &mut pc, false, &[&nameless, &nameless, &nameless], &[true, true]);
+    // The first yes is about the name. The second press asks about the window, and from then on both are known.
+    assert_eq!((pc.did.len(), pc.asked.len()), (3, 2), "{:?}", pc.why);
+    visit(&mut s, &mut pc, true, &[&nameless], &[]);
+    assert_eq!((pc.did.len(), pc.asked.len()), (3, 3), "a new visit asks about the name again");
+}
+/// A page whose title counts the seconds, and a button without a name on it.
+#[test]
+fn a_title_that_counts_does_not_make_her_ask_again() {
+    let mut page = letter();
+    page.window = Window { page: Some("https://news.example/a?t=1".into()), ..window(1, "chrome", "0 - News") };
+    let press = act(r#"{"do":"press","n":3}"#);
+    let mut pc = Pc::new(page, &[&press, &press, r#"{"cannot":"That was all."}"#]);
+    pc.on_look = Some(Box::new(|pc| pc.screen.window.title = format!("{} - News", pc.now)));
+    pc.on_ask = Some(Box::new(|pc| pc.screen.items[0].focused = true));
+    pc.answers = [true].into();
+    assert_eq!(run(&mut pc, "press it"), Ending::CannotDo);
+    assert_eq!((pc.asked.len(), pc.did.len()), (1, 2), "{:?}", pc.asked);
+    // Another page while he is asked: then it is another button.
+    let mut pc = Pc::new(letter(), &[&press]);
+    pc.screen.window = Window { page: Some("https://news.example/a".into()), ..window(1, "chrome", "News") };
+    pc.on_ask = Some(Box::new(|pc| pc.screen.window.page = Some("https://other.example/a".into())));
+    pc.answers = [true, false].into();
+    assert_eq!((run(&mut pc, "press it"), pc.asked.len(), pc.did.len()), (Ending::SaidNo, 2, 0));
+}
+#[test]
+fn what_leaves_no_trace_is_not_called_useless() {
+    const NOTHING: &str = "Nothing on the list is different";
+    let hears = |steps: &str, slow: bool| {
+        let mut pc = Pc::new(letter(), &[&act(steps), r#"{"cannot":"x"}"#]);
+        pc.answers = [true, true].into();
+        pc.limp = !steps.contains("move_file");
+        if slow {
+            // The page comes half a second after the press.
+            pc.on_look = Some(Box::new(|pc| {
+                if pc.did.len() == 1 && pc.now > 3000 {
+                    pc.screen.window.title = "Next".into();
+                }
+            }));
+        }
+        run(&mut pc, "do it");
+        pc.sent.last().unwrap().contains(NOTHING)
+    };
+    assert!(hears(r#"{"do":"press","n":2}"#, false));
+    assert!(!hears(r#"{"do":"press","n":2}"#, true));
+    assert!(!hears(r#"{"do":"keys","keys":"ctrl+a"},{"do":"keys","keys":"ctrl+c"}"#, false));
+    assert!(!hears(r#"{"do":"move_file","from":"Downloads\\a.pdf","to":"Documents"}"#, false));
+}
+#[test]
+fn a_look_into_another_window_does_not_end_the_yes_for_buttons_without_a_name() {
+    let press = act(r#"{"do":"press","n":3}"#);
+    let mut pc = Pc::new(letter(), &[&press, r#"{"windows":true}"#, r#"{"read":2}"#, &press, r#"{"cannot":"x"}"#]);
+    pc.others = vec![Screen { window: window(2, "notepad", "List"), items: vec![item(1, Role::Text, "Milk")], cut: false }];
+    pc.answers = [true].into();
+    run(&mut pc, "press them");
+    assert_eq!((pc.asked.len(), pc.did.len()), (1, 2), "{:?} {:?}", pc.asked, pc.why);
 }

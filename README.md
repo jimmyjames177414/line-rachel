@@ -68,7 +68,7 @@ One file at a time, only between your own folders, and never over a file that is
 
 ### Raise a hand, and she listens
 
-With a camera you can talk without touching anything. Raise an open hand, say what you want, and lower it. **As long as your hand is up, she listens.** It does what holding F9 does, and F9 still works.
+With a camera you can talk without touching anything. Raise an open hand, wait two seconds for the two notes, say what you want, and lower it. **As long as your hand is up, she listens.** It does what holding F9 does, and F9 still works.
 
 It is off until you switch it on: click the icon by the clock and choose **Raise a hand to talk (camera)**. Then the camera is on all the time, and so is its light. Each picture is looked at on your PC and forgotten. None is saved, and none is sent to anybody, not even to the AI. [What counts as a raised hand](docs/details.md#raise-a-hand).
 
@@ -143,7 +143,7 @@ An app that doesn't claim what it hasn't checked needs a README like that, too.
 - "Undo that" knows only the last task, and only until the app closes. She can't take back presses, shortcuts, opened programs or a message that was sent. An old text that was written over comes back only in plain fields: in a page with formatting she can take out what she added at the end, and nothing else.
 - No blind person has tried it yet. It was tested beside one screen reader, NVDA, on a test machine.
 - It has not been tried with two screens or with a scaled screen.
-- A raised hand has to be open and point up, within about two metres of the camera. In our test with photos of other people, 9 of 10 raised hands were found in a single look. A hand on your cheek or your neck can look like one. Then she listens until it is gone, and **takes what she heard for a task**, also when you were talking to somebody in the room. The two notes and the panel tell you. Looking costs the PC a little all the time: on ours, about a quarter of one of its 20 cores.
+- A raised hand has to be open and point up, within about two metres of the camera. In our test with photos of other people, 9 of 10 raised hands were found in a single look. A hand that rests on your cheek or your neck can look like one. Then she listens until it is gone, and **takes what she heard for a task**, also when you were talking to somebody in the room. The two notes and the panel tell you. Looking costs the PC a little all the time: on ours, about a quarter of one of its 20 cores.
 - She doesn't listen for her name. She understands English and Chinese and speaks English. Other alphabets are read by the voice Windows has.
 - The app doesn't update by itself, and the setup isn't signed.
 

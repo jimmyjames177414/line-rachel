@@ -98,6 +98,8 @@ pub struct Facts<'a> {
     pub trusted: &'a [Spot],
     /// The kinds of move he said yes to in this task.
     pub moves: &'a [Crossing],
+    /// The rules he said yes to for a whole window, in this task. Only those that `eases` names.
+    pub eased: &'a [(Rule, Spot)],
     /// Everything he said himself in this task.
     pub said: &'a str,
     /// The steps come from another program, such as Claude Code. Who asked that one for what, nobody here can know.
@@ -151,6 +153,10 @@ const HARMLESS: &[&str] = &[
     "win+left",
     "win+right",
 ];
+/// The same in a browser: the size of the page, and loading it again.
+const HARMLESS_IN_BROWSER: &[&str] = &["ctrl+0", "ctrl+r"];
+/// Another tab of a browser.
+const TABS: &[&str] = &["ctrl+1", "ctrl+2", "ctrl+3", "ctrl+4", "ctrl+5", "ctrl+6", "ctrl+7", "ctrl+8", "ctrl+9", "ctrl+tab", "ctrl+shift+tab", "ctrl+pageup", "ctrl+pagedown"];
 const POWERFUL: &[&str] = &[
     "terminal",
     "command prompt",
@@ -198,6 +204,27 @@ const PROGRAM_FILES: &[&str] = &[".exe", ".bat", ".cmd", ".ps1", ".msi", ".vbs",
 const STARTERS: &[&str] = &["explorer", "searchhost", "searchapp", "searchui", "startmenuexperiencehost", "shellexperiencehost"];
 /// Keys that go to another tab, another window or the address bar.
 const LEAVING: &[&str] = &["ctrl+t", "ctrl+l", "ctrl+n", "ctrl+tab", "ctrl+shift+tab", "alt+tab", "win+d", "win+e"];
+
+/// Does this step only go to another tab of the same browser? Like bringing a window to the front it changes nothing, and what
+/// is done there next is looked at again. Only where the browser tells its address: otherwise nobody would notice the new site.
+pub fn other_tab(step: &Step, screen: &Screen) -> bool {
+    let w = &screen.window;
+    is_browser(&w.app) && w.page.is_some() && matches!(step, Step::Keys { keys } if normal_keys(keys).is_some_and(|k| TABS.contains(&k.as_str())))
+}
+/// Is this a shortcut that changes nothing? Then it doesn't have to be seen on the screen either.
+pub fn harmless(keys: &str) -> bool {
+    normal_keys(keys).is_some_and(|k| HARMLESS.contains(&k.as_str()))
+}
+
+/// Does one yes to this rule count for the whole window, until the task ends? Only for a button without a name, and never where
+/// a press can reach somebody or cost something, or where nobody can tell which site it is.
+pub fn eases(rule: Rule, screen: &Screen, place: Place) -> bool {
+    let w = &screen.window;
+    rule == Rule::NoName && matches!(place, Place::Plain | Place::Web) && (!is_browser(&w.app) || w.page.is_some()) && !screen.items.iter().any(|i| i.role == Role::Field && message_box(&i.name))
+}
+fn eased(rule: Rule, f: &Facts) -> bool {
+    eases(rule, f.screen, f.place) && f.eased.contains(&(rule, Spot::of(&f.screen.window)))
+}
 
 fn powerful(name: &str) -> bool {
     let p = format!(" {} ", words::plain(name));
@@ -254,6 +281,8 @@ pub fn judge(f: &Facts) -> Verdict {
                     "space" if !f.screen.focus().is_some_and(|i| i.role == Role::Field) => add(ask(Rule::Enter, "Space can press a button here")),
                     "enter" | "space" => {}
                     k if HARMLESS.contains(&k) => {}
+                    k if HARMLESS_IN_BROWSER.contains(&k) && is_browser(&window.app) => {}
+                    _ if other_tab(f.step, f.screen) => {}
                     k if matches!(k, "backspace" | "delete") && f.place == Place::Plain && f.screen.focus().is_some_and(|i| i.role == Role::Field) => {}
                     k => add(ask(Rule::UnknownKeys, &format!("I'm not sure what {k} does here"))),
                 }
@@ -286,6 +315,7 @@ pub fn judge(f: &Facts) -> Verdict {
     // Last, so that a rule about the step itself gives its own reason first.
     let here = Spot::of(window);
     let away = leaves(f.step, f.screen);
+    let brings = brings || other_tab(f.step, f.screen);
     if f.guest && acts && !brings && !matches!(f.step, Step::MoveFile { .. }) && (away || !f.trusted.contains(&here)) {
         let once = if away { "" } else { ". One yes counts for this window" };
         add(ask(Rule::ForAProgram, &format!("another program wants this, and not you yourself{once}")));
@@ -300,8 +330,9 @@ pub fn judge(f: &Facts) -> Verdict {
 /// he sees.
 pub fn warning(i: &Item, screen: &Screen) -> Option<String> {
     let step = Step::Press { n: i.n };
-    match judge(&Facts { step: &step, screen, place: Place::Plain, read_in: &[], trusted: &[], moves: &[], said: "", guest: false }) {
-        Verdict::Ask { rule: Rule::NoName, why } => Some(format!("Careful: {why}.")),
+    match judge(&Facts { step: &step, screen, place: Place::Plain, read_in: &[], trusted: &[], moves: &[], eased: &[], said: "", guest: false }) {
+        // He presses it himself, so there is no yes to speak of.
+        Verdict::Ask { rule: Rule::NoName, .. } => Some("Careful: I can't read what this button says.".into()),
         Verdict::Ask { why, .. } => Some(format!("Careful: this is \"{}\", and {why}.", crate::prompt::clean(&i.name, 60))),
         _ => None,
     }
@@ -311,7 +342,7 @@ pub fn warning(i: &Item, screen: &Screen) -> Option<String> {
 pub fn leaves(step: &Step, screen: &Screen) -> bool {
     match step {
         Step::OpenApp { .. } | Step::OpenPage { .. } | Step::MoveFile { .. } => true,
-        Step::Keys { keys } => normal_keys(keys).is_some_and(|k| LEAVING.contains(&k.as_str())),
+        Step::Keys { keys } => !other_tab(step, screen) && normal_keys(keys).is_some_and(|k| LEAVING.contains(&k.as_str()) || is_browser(&screen.window.app) && TABS.contains(&k.as_str())),
         Step::Type { n, .. } => is_browser(&screen.window.app) && screen.item(*n).is_some_and(address_bar),
         _ => false,
     }
@@ -345,8 +376,9 @@ fn his_own_words(f: &Facts) -> bool {
 
 fn press(i: &Item, f: &Facts, add: &mut impl FnMut(Verdict)) {
     let mut ask = |rule, why: String| add(Verdict::Ask { rule, why });
-    if words::nameless(&i.name) {
-        ask(Rule::NoName, "I can't read what this button says".into());
+    if words::nameless(&i.name) && !eased(Rule::NoName, f) {
+        let once = if eases(Rule::NoName, f.screen, f.place) { ". One yes counts for all such buttons in this window" } else { "" };
+        ask(Rule::NoName, format!("I can't read what this button says{once}"));
     }
     if words::money(&i.name) {
         ask(Rule::Money, "there is an amount of money on it".into());
@@ -572,7 +604,7 @@ mod tests {
         Screen { window: Window { id: 1, title: "Letter".into(), app: "notepad".into(), ..Default::default() }, items, cut: false }
     }
     fn go(step: Step, s: &Screen, place: Place) -> Verdict {
-        judge(&Facts { step: &step, screen: s, place, read_in: &[], trusted: &[], moves: &[], said: "", guest: false })
+        judge(&Facts { step: &step, screen: s, place, read_in: &[], trusted: &[], moves: &[], eased: &[], said: "", guest: false })
     }
     fn rule(v: &Verdict) -> &'static str {
         match v {
@@ -661,6 +693,51 @@ mod tests {
         assert_eq!(k("ctrl+blah", &empty), "no R13");
     }
     #[test]
+    fn one_yes_counts_for_buttons_without_a_name_in_one_window() {
+        let (button, keys) = (Step::Press { n: 1 }, |k: &str| Step::Keys { keys: k.into() });
+        let yes = [(Rule::NoName, spot(1, ""))];
+        let j = |step: &Step, name: &str, place, window| {
+            let mut s = screen(vec![item(1, Role::Button, name)]);
+            s.window.id = window;
+            rule(&judge(&Facts { step, screen: &s, place, read_in: &[], trusted: &[], moves: &[], eased: &yes, said: "", guest: false }))
+        };
+        assert_eq!(j(&button, "", Place::Web, 1), "go");
+        assert_eq!(j(&button, "", Place::Web, 2), "ask R01", "another window");
+        assert_eq!(j(&button, "Delete", Place::Web, 1), "ask R02", "what it can read still counts");
+        assert_eq!(j(&button, "Pay $12", Place::Web, 1), "ask R04");
+        for place in [Place::Mail, Place::Chat, Place::Shop] {
+            assert_eq!(j(&button, "", place, 1), "ask R01", "it may be the one that sends");
+        }
+        for k in ["ctrl+w", "ctrl+shift+w", "ctrl+enter", "alt+f4", "win+r", "delete", "ctrl+shift+delete", "ctrl+q", "ctrl+d", "ctrl+x", "ctrl+v", "c"] {
+            assert_eq!(j(&keys(k), "", Place::Plain, 1), "ask R13", "{k}");
+        }
+        assert_eq!(j(&keys("enter"), "", Place::Web, 1), "ask R12");
+        // Not where a message can go out, and not where a browser doesn't tell which site it is.
+        let in_it = |s: &Screen| rule(&judge(&Facts { step: &button, screen: s, place: Place::Web, read_in: &[], trusted: &[], moves: &[], eased: &yes, said: "", guest: false }));
+        let mut s = screen(vec![item(1, Role::Button, ""), item(2, Role::Field, "Write a message")]);
+        assert_eq!(in_it(&s), "ask R01");
+        s.items.pop();
+        assert_eq!(in_it(&s), "go");
+        s.window.app = "chrome".into();
+        assert_eq!(in_it(&s), "ask R01");
+    }
+    #[test]
+    fn another_tab_of_the_browser_is_no_question() {
+        let mut s = screen(vec![]);
+        assert_eq!(rule(&go(Step::Keys { keys: "ctrl+2".into() }, &s, Place::Plain)), "ask R13");
+        (s.window.app, s.window.page) = ("chrome".into(), Some("https://news.example/a".into()));
+        let read = |s: &Screen, k: &str, guest| {
+            let step = Step::Keys { keys: k.into() };
+            rule(&judge(&Facts { step: &step, screen: s, place: Place::Web, read_in: &[spot(1, "news.example")], trusted: &[], moves: &[], eased: &[], said: "", guest }))
+        };
+        for k in ["ctrl+2", "ctrl+9", "ctrl+tab", "ctrl+pagedown"] {
+            assert_eq!((read(&s, k, false), read(&s, k, true)), ("go", "go"), "{k}: what is done there is asked about there");
+        }
+        assert_eq!((read(&s, "ctrl+0", false), read(&s, "ctrl+r", false), read(&s, "ctrl+t", false)), ("go", "go", "ask R15"));
+        s.window.page = None;
+        assert_eq!((read(&s, "ctrl+2", false), read(&s, "ctrl+pagedown", false)), ("ask R13", "ask R13"), "nobody would notice the new site");
+    }
+    #[test]
     fn typing_rules() {
         let mut doc = item(1, Role::Field, "");
         doc.multiline = true;
@@ -688,7 +765,9 @@ mod tests {
     #[test]
     fn after_reading_a_page_other_windows_ask() {
         let s = screen(vec![item(1, Role::Button, "Bold"), item(2, Role::Field, "Name")]);
-        let j = |step: Step, from: &[Spot], ok: &[Spot], said: &str| rule(&judge(&Facts { step: &step, screen: &s, place: Place::Plain, read_in: from, trusted: ok, moves: &[], said, guest: false }));
+        let j = |step: Step, from: &[Spot], ok: &[Spot], said: &str| {
+            rule(&judge(&Facts { step: &step, screen: &s, place: Place::Plain, read_in: from, trusted: ok, moves: &[], eased: &[], said, guest: false }))
+        };
         let press = || Step::Press { n: 1 };
         let (here, page) = ([spot(1, "")], [spot(2, "news.example")]);
         assert_eq!(j(press(), &here, &[], ""), "go");
@@ -714,7 +793,17 @@ mod tests {
         let s = screen(vec![]);
         let step = Step::MoveFile { from: "Downloads\\a.pdf".into(), to: "Documents".into() };
         let j = |yes: bool, read_in: &[Spot], place| {
-            rule(&judge(&Facts { step: &step, screen: &s, place, read_in, trusted: &[spot(1, "")], moves: if yes { &[Crossing::No] } else { &[] }, said: "move a.pdf to documents", guest: false }))
+            rule(&judge(&Facts {
+                step: &step,
+                screen: &s,
+                place,
+                read_in,
+                trusted: &[spot(1, "")],
+                moves: if yes { &[Crossing::No] } else { &[] },
+                eased: &[],
+                said: "move a.pdf to documents",
+                guest: false,
+            }))
         };
         assert_eq!(j(false, &[], Place::Plain), "ask R20");
         assert_eq!(j(true, &[], Place::Plain), "go", "once per task");
@@ -727,7 +816,9 @@ mod tests {
         bar.focused = true;
         let mut s = screen(vec![bar, item(2, Role::Field, "Your name")]);
         s.window = Window { app: "chrome".into(), page: Some("https://news.example/a".into()), ..s.window };
-        let j = |s: &Screen, step: Step| rule(&judge(&Facts { step: &step, screen: s, place: Place::Web, read_in: &[spot(1, "news.example")], trusted: &[], moves: &[], said: "", guest: false }));
+        let j = |s: &Screen, step: Step| {
+            rule(&judge(&Facts { step: &step, screen: s, place: Place::Web, read_in: &[spot(1, "news.example")], trusted: &[], moves: &[], eased: &[], said: "", guest: false }))
+        };
         let write = |n| Step::Type { n, text: "x".into(), replace: true };
         assert_eq!(j(&s, write(2)), "go");
         assert_eq!(j(&s, write(1)), "ask R15", "the address bar goes anywhere");

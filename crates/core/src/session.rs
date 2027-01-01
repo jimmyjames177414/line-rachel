@@ -3,7 +3,7 @@
 use crate::aloud::somebody;
 use crate::commands::{self, Command};
 use crate::deeds::{Deed, Setting, Stand, Typed};
-use crate::gate::{judge, leaves, others_text, warning, Facts, Rule, Spot, Verdict};
+use crate::gate::{eases, harmless, judge, leaves, other_tab, others_text, warning, Facts, Rule, Spot, Verdict};
 use crate::prompt;
 use crate::proof::{earlier, on_screen, settle, upper, Check, Outcome, Reading, HIDDEN};
 use crate::reply::{self, Hint, Reply};
@@ -20,6 +20,8 @@ const MOST_VISIT: usize = 1000;
 const YES_MS: u64 = 600_000;
 /// How long he sees the line around a button before it is pressed.
 const POINT_MS: u32 = 350;
+/// So long a window gets to change after a press, before the AI hears that nothing did.
+const SLOW_MS: u32 = 700;
 const PROOF_TRIES: usize = 10;
 const PROOF_WAIT_MS: u32 = 300;
 /// A question stays open this long. After that, what he says is a new task.
@@ -76,6 +78,8 @@ struct Trail {
     trusted: Vec<Spot>,
     /// The kinds of move he said yes to, since he last said something.
     moves: Vec<Crossing>,
+    /// What he said yes to for a whole window, since he last said something.
+    eased: Vec<(Rule, Spot)>,
     deeds: Vec<Deed>,
     /// It brought a window to the front.
     brought: bool,
@@ -100,20 +104,23 @@ impl Trail {
             self.read_in.push(here);
         }
     }
-    /// It read in another window, or went there. If somebody else's words are behind it, they may have sent it there. Then what
-    /// it takes from this window is no safer than those words, and an older yes didn't know of it.
-    fn goes_to(&mut self, w: &Window) {
+    fn forgets(&mut self) {
         // Of another program he knows from the start that anything may be behind it.
         if !self.guest {
             self.trusted.clear();
         }
+    }
+    /// It read in another window, or went there. If somebody else's words are behind it, they may have sent it there. Then what
+    /// it takes from this window is no safer than those words, and an older yes didn't know of it.
+    fn goes_to(&mut self, w: &Window) {
+        self.forgets();
         let there = Spot::of(w);
         if !self.read_in.is_empty() && !self.read_in.contains(&there) {
             self.read_in.push(there);
         }
     }
     fn facts<'a>(&'a self, step: &'a Step, screen: &'a Screen) -> Facts<'a> {
-        Facts { step, screen, place: place(&screen.window), read_in: &self.read_in, trusted: &self.trusted, moves: &self.moves, said: &self.said, guest: self.guest }
+        Facts { step, screen, place: place(&screen.window), read_in: &self.read_in, trusted: &self.trusted, moves: &self.moves, eased: &self.eased, said: &self.said, guest: self.guest }
     }
 }
 
@@ -478,6 +485,7 @@ impl Session {
         trail.said += &format!(" {said}");
         // He was asked something else in between, so that yes is over.
         trail.moves.clear();
+        trail.eased.clear();
         let first = format!("The person says: {}", prompt::clean(said, 1000));
         let end = self.rounds(w, said, first, &mut talk, &mut trail);
         self.keep(&trail);
@@ -532,6 +540,8 @@ impl Session {
         let mut bad = 0;
         let mut told_not_yet = false;
         let mut seen: Vec<String> = vec![];
+        // How the window looked before its last steps, when they were all done and something should have come of them.
+        let mut stood: Option<String> = None;
         // The newest list of windows the AI got. Its numbers belong to this list.
         let mut open: Vec<Listed> = vec![];
         // What the panel says while the AI thinks.
@@ -546,7 +556,14 @@ impl Session {
             }
             w.show(Mood::Thinking, &doing);
             doing = said.into();
-            let screen = match w.look() {
+            let was = stood.take();
+            let mut looked = w.look();
+            if looked.as_ref().is_ok_and(|s| Some(outline(s)) == was) {
+                // A slow page needs a moment.
+                w.wait(SLOW_MS);
+                looked = w.look();
+            }
+            let screen = match looked {
                 Ok(s) => s,
                 Err(e) => return broke(w, &format!("I can't read the window in front: {e}")),
             };
@@ -558,6 +575,11 @@ impl Session {
                 trail.reads(&screen);
                 prompt::screen(&screen)
             };
+            // Without this it takes "done" for "it worked", or tries the same again.
+            if kind != Place::Secret && Some(outline(&screen)) == was {
+                w.note("no-change", "");
+                say_first += " Nothing on the list is different from before those steps. That can be right, such as after copying. If it isn't, don't give the same steps again: try another way, ask for a picture of window 0, or say that you cannot.";
+            }
             trail.steps = None;
             let answer = match ask(w, prompt::SYSTEM, talk, format!("{say_first}\n{shown}"), picture.take()) {
                 // It went away, or it wanted nothing more for a while.
@@ -700,6 +722,7 @@ impl Session {
                     }
                     // The same steps on the same screen for the third time: it goes in circles.
                     if circles(&mut seen, format!("{:?}|{}", steps, shown.len())) {
+                        w.note("circles", "");
                         return broke(w, "I was going in circles");
                     }
                     say_first = "Those steps were done. This is the window now.".into();
@@ -731,6 +754,8 @@ impl Session {
                         last = l;
                         trail.steps = Some((k + 1, steps.len()));
                     }
+                    let all_done = trail.steps == Some((steps.len(), steps.len()));
+                    stood = (all_done && should_show(&steps)).then(|| outline(&screen));
                 }
             }
 
@@ -862,8 +887,20 @@ impl Session {
             },
             s => s.clone(),
         };
-        // What he said yes to: the rule, the words he read, and where the cursor was. Anything else needs a new yes.
+        // What he said yes to: the rule, what he read, and for keys where the cursor was. Anything else needs a new yes.
         let mut asked: Option<(Rule, String, Option<String>)> = None;
+        let agreed = |rule: Rule, step: &Step, item: Option<&Item>, now: &Screen| {
+            // The title of a page may count unread mails or seconds, so there the address stands for it.
+            let w = &now.window;
+            let at = match &w.page {
+                _ if eases(rule, now, place(w)) => host_of(w.page.as_deref().unwrap_or_default()),
+                Some(p) => p.split(['?', '#']).next().unwrap_or_default().into(),
+                None => w.title.clone(),
+            };
+            let bare = Screen { window: Window { title: String::new(), ..w.clone() }, ..Default::default() };
+            let focus = matches!(step, Step::Keys { .. }).then(|| now.focus().map(|i| i.key.clone())).flatten();
+            (rule, format!("{} {at}", describe(step, item, &bare)), focus)
+        };
         loop {
             if w.stopped() {
                 return Did::End(stopped(w));
@@ -896,7 +933,12 @@ impl Session {
                     w.note("refused", "soft");
                     return Did::Tell(why);
                 }
-                Verdict::Ask { rule, .. } if asked == Some((rule, what.clone(), now.focus().map(|i| i.key.clone()))) => {}
+                Verdict::Ask { rule, .. } if asked == Some(agreed(rule, &step, item.as_ref(), &now)) => {
+                    // From the next step on. This one he saw and agreed to as it is.
+                    if eases(rule, &now, place(&now.window)) {
+                        trail.eased.push((rule, Spot::of(&now.window)));
+                    }
+                }
                 Verdict::Go => {}
                 Verdict::Ask { rule, why } => {
                     if let Some(e) = self.pass(w, Verdict::Ask { rule, why }, &what, at) {
@@ -910,7 +952,7 @@ impl Session {
                         trail.moves.push(Crossing::of(from, to));
                     }
                     // He may have taken a minute. Look again before anything is pressed.
-                    asked = Some((rule, what, now.focus().map(|i| i.key.clone())));
+                    asked = Some(agreed(rule, &step, item.as_ref(), &now));
                     continue;
                 }
                 refused => {
@@ -947,6 +989,9 @@ impl Session {
                 trail.brought = true;
                 trail.goes_to(o);
             }
+            if other_tab(&step, &now) {
+                trail.forgets();
+            }
             let deed = Deed::of(&step, item.as_ref(), &now, file.as_ref());
             trail.deeds.extend(match &r {
                 Ok(()) => deed,
@@ -971,6 +1016,18 @@ fn list(words: &[String]) -> String {
         [first @ .., last] if !first.is_empty() => format!("{} and {last}", first.join(", ")),
         _ => words.join(""),
     }
+}
+
+/// Would one see it in the window when these steps worked? Not when a file was moved or something was copied.
+fn should_show(steps: &[Step]) -> bool {
+    let quiet = |s: &Step| matches!(s, Step::Scroll { .. } | Step::Wait { .. }) || matches!(s, Step::Keys { keys } if harmless(keys));
+    let loud = |s: &Step| matches!(s, Step::Press { .. } | Step::Keys { .. }) && !quiet(s);
+    steps.iter().any(loud) && steps.iter().all(|s| loud(s) || quiet(s))
+}
+/// What one sees of a window: everything but the places and the cursor.
+fn outline(s: &Screen) -> String {
+    let items: Vec<_> = s.items.iter().map(|i| (i.role, &i.name, &i.value, i.on, i.enabled)).collect();
+    format!("{:?} {:?} {items:?}", s.window.title, s.window.page)
 }
 
 /// The same thing on the same screen for the third time.
