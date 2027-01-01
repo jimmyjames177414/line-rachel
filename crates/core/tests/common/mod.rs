@@ -56,7 +56,7 @@ pub struct Pc {
     pub stop_at: Option<u64>,
     pub volume: u8,
     pub muted: bool,
-    pub dark: bool,
+    pub dark: Dark,
     pub apps: Vec<String>,
     /// The hands do nothing and still report success.
     pub limp: bool,
@@ -122,7 +122,7 @@ impl Pc {
             Check::Volume { percent } => self.volume == *percent,
             Check::SwitchIs { name, on } => self.screen.items.iter().any(|i| i.name == *name && i.on == Some(*on)),
             Check::Muted { on } => self.muted == *on,
-            Check::DarkMode { on } => self.dark == *on,
+            Check::DarkMode { on } => self.dark.programs == *on,
             Check::InFront { name } => self.screen.window.title.contains(name.as_str()),
             Check::FileMoved { .. } => self.moving.as_ref().is_some_and(|m| self.files.get(&m.to) == Some(&(m.size, m.time)) && !self.files.contains_key(&m.from)),
             Check::PageIs { starts } => self.screen.window.page.as_deref().unwrap_or("").starts_with(starts.as_str()),
@@ -282,10 +282,13 @@ impl Hands for Pc {
         }
         r
     }
-    fn set_dark(&mut self, on: bool) -> Result<(), Slip> {
-        let (go, r) = self.hand(format!("dark {on}"));
+    fn dark(&mut self) -> Result<Dark, Slip> {
+        Ok(self.dark)
+    }
+    fn set_dark(&mut self, to: Dark) -> Result<(), Slip> {
+        let (go, r) = self.hand(format!("dark {}", to.programs));
         if go {
-            self.dark = on;
+            self.dark = to;
         }
         r
     }

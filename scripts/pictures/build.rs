@@ -19,6 +19,7 @@ fn main() {
         "#[allow(dead_code)]",
         between(&paint, "#[derive(Clone, Debug)]\nstruct Wish", "/// What the rest of the app talks to."),
         between(&paint, "const FADE_AFTER_MS", "impl Line {"),
+        between(&paint, "fn whole_dots(", "/// Where that picture goes"),
         between(&paint, "#[derive(Default)]\nstruct Canvas", "fn sheet("),
         between(&pc, "/// So long he has to hold the key", "/// Shorter than this is a tap"),
         between(&pc, "fn aloud(", "/// Did this hold begin"),
@@ -26,7 +27,7 @@ fn main() {
     ];
     fs::write(Path::new(&env::var("OUT_DIR").unwrap()).join("app.rs"), parts.join("\n")).unwrap();
     // These words stand in the middle of the app's code. src/pc.rs here says them too, so they have to stay the same.
-    for words in ["Mood::Thinking | Mood::Pointing(..) => \"Esc stops it\"", "format!(\"{what}?\\n{}\", first_up(why))", "\"Hold {} until the bar is full: yes.   Tap it: no.   Esc: stop.\""] {
+    for words in ["None => \"Esc stops it\".into()", "format!(\"{what}?\\n{}\", first_up(why))", "\"Hold {} until the bar is full: yes.   Tap it: no.   Esc: stop.\""] {
         assert!(pc.contains(words), "src/pc.rs doesn't say {words} any more");
     }
 }

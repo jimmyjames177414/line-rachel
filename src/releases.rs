@@ -50,9 +50,11 @@ impl Releases {
 
 pub fn ask() -> Answer {
     #[cfg(feature = "practice")]
-    let at = std::env::var("TALK_IT_DONE_RELEASES").unwrap_or(ASK.into());
+    let own = std::env::var("TALK_IT_DONE_RELEASES").unwrap_or(ASK.into());
+    #[cfg(feature = "practice")]
+    let at = own.as_str();
     #[cfg(not(feature = "practice"))]
     let at = ASK;
-    let v: serde_json::Value = serde_json::from_str(&net::get(&at, 20)?).map_err(|_| "GitHub gave an answer I can't read")?;
+    let v: serde_json::Value = serde_json::from_str(&net::get(at, 20)?).map_err(|_| "GitHub gave an answer I can't read")?;
     newer(v["tag_name"].as_str().ok_or("GitHub gave an answer without a version")?, OURS)
 }

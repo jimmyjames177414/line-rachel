@@ -10,7 +10,7 @@ use crate::reply::{self, Hint, Reply};
 use crate::screen::{host_of, may_be_seen, place, Item, Listed, Place, Screen, Window};
 use crate::step::Step;
 use crate::words::plain;
-use crate::world::{folder_of, last_part, Answer, Crossing, Mood, Moved, Picture, Said, Slip, Viewer, World};
+use crate::world::{folder_of, last_part, Answer, Crossing, Dark, Mood, Moved, Picture, Said, Slip, Viewer, World};
 
 const MOST_ROUNDS: usize = 20;
 const MOST_BAD_REPLIES: usize = 3;
@@ -202,7 +202,7 @@ impl Session {
                 Err(s) => slipped(w, s),
             }),
             Command::Mute(on) => Some(self.set(w, Setting::Muted(on))),
-            Command::Dark(on) => Some(self.set(w, Setting::Dark(on))),
+            Command::Dark(on) => Some(self.set(w, Setting::Dark(Dark { programs: on, taskbar: on }))),
             Command::Open(what) => self.open_named(w, &what),
         }
     }
@@ -211,7 +211,7 @@ impl Session {
         let (check, was) = match to {
             Setting::Volume(p) => (Check::Volume { percent: p }, w.volume().ok().map(Setting::Volume)),
             Setting::Muted(on) => (Check::Muted { on }, Some(Setting::Muted(!on))),
-            Setting::Dark(on) => (Check::DarkMode { on }, Some(Setting::Dark(!on))),
+            Setting::Dark(to) => (Check::DarkMode { on: to.programs }, w.dark().ok().map(Setting::Dark)),
         };
         let before = w.begin(&check);
         if before == Reading::Yes {
@@ -220,7 +220,7 @@ impl Session {
         let r = match to {
             Setting::Volume(p) => w.set_volume(p),
             Setting::Muted(on) => w.set_muted(on),
-            Setting::Dark(on) => w.set_dark(on),
+            Setting::Dark(to) => w.set_dark(to),
         };
         if r != Err(Slip::Stopped) {
             // Only what was read counts as "before". A guess could set something he never had.

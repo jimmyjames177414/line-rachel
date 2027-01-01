@@ -5,7 +5,7 @@ use line_core::gate::Rule;
 use line_core::proof::{Check, Outcome};
 use line_core::screen::{Role, Screen, Window};
 use line_core::session::{Ending, Session};
-use line_core::world::Mood;
+use line_core::world::{Dark, Mood};
 
 fn letter() -> Screen {
     Screen {
@@ -33,9 +33,21 @@ fn undo_puts_the_setting_back() {
     let mut s = Session::default();
     s.run(&mut pc, "turn on dark mode");
     s.run(&mut pc, "louder");
-    assert_eq!((pc.dark, pc.volume), (true, 40));
+    let all = Dark { programs: true, taskbar: true };
+    assert_eq!((pc.dark, pc.volume), (all, 40));
     assert_eq!(s.run(&mut pc, "undo that"), Ending::Checked(Outcome::Done));
-    assert_eq!((pc.dark, pc.volume), (true, 30));
+    assert_eq!((pc.dark, pc.volume), (all, 30));
+}
+#[test]
+fn undo_brings_back_a_dark_taskbar_beside_light_programs() {
+    let mut pc = Pc::new(letter(), &[]);
+    let was = Dark { programs: false, taskbar: true };
+    pc.dark = was;
+    let mut s = Session::default();
+    assert_eq!(s.run(&mut pc, "turn on dark mode"), Ending::Checked(Outcome::Done));
+    assert_eq!(pc.dark, Dark { programs: true, taskbar: true });
+    assert_eq!(s.run(&mut pc, "undo that"), Ending::Checked(Outcome::Done));
+    assert_eq!(pc.dark, was);
 }
 #[test]
 fn already_so_is_said_as_such() {

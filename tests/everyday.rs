@@ -522,8 +522,11 @@ impl Hands for Stand {
     fn set_muted(&mut self, _: bool) -> Result<(), Slip> {
         not_here()
     }
-    fn set_dark(&mut self, on: bool) -> Result<(), Slip> {
-        self.pc.set_dark(on)
+    fn dark(&mut self) -> Result<Dark, Slip> {
+        self.pc.dark()
+    }
+    fn set_dark(&mut self, to: Dark) -> Result<(), Slip> {
+        self.pc.set_dark(to)
     }
     /// What else he has installed is nobody's business, and nothing else may be started.
     fn apps(&mut self) -> Vec<String> {
@@ -820,7 +823,8 @@ impl<'a> Run<'a> {
     }
     fn dark(&mut self) {
         let _back = Theme::keep();
-        let day = [Some(1), Some(1)];
+        // The two switches differ, as on the PC where this went wrong.
+        let day = [Some(1), Some(0)];
         set_light(day);
         let _p = Practice::alone("Practice");
         let mut session = Session::default();

@@ -22,6 +22,7 @@ jobs:
       - run: cargo fmt --all -- --check
       - run: cargo clippy -p line-core --all-targets -- -D warnings
       - run: cargo test -p line-core
+      - run: cargo check --locked --manifest-path scripts/pictures/Cargo.toml
   windows:
     name: On real Windows
     runs-on: windows-2025
@@ -32,6 +33,7 @@ jobs:
           persist-credentials: false
       - run: rustup toolchain install stable --profile minimal -c clippy; rustup default stable
       - run: cargo clippy --all-targets --features practice -- -D warnings
+      - run: cargo clippy -- -D warnings
       - name: Tests on a real window
         env:
           TALK_IT_DONE_REAL: '1'

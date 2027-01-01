@@ -1,9 +1,9 @@
 //! touches: windows, settings, programs
 //! The volume, dark mode, the programs in the Start menu, and opening a program or a page.
 use super::wide;
-use line_core::world::Slip;
+use line_core::world::{Dark, Slip};
 use windows::core::PWSTR;
-use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
+use windows::Win32::Foundation::{ERROR_FILE_NOT_FOUND, HWND, LPARAM, WPARAM};
 use windows::Win32::Media::Audio::Endpoints::IAudioEndpointVolume;
 use windows::Win32::Media::Audio::{eMultimedia, eRender, IMMDeviceEnumerator, MMDeviceEnumerator};
 use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CoTaskMemFree, CoUninitialize, CLSCTX_ALL, COINIT_APARTMENTTHREADED, COINIT_MULTITHREADED};
@@ -46,16 +46,24 @@ pub fn set_muted(on: bool) -> Result<(), String> {
 }
 
 const THEME: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize";
-pub fn dark() -> Result<bool, String> {
-    let mut v = 1u32;
-    let mut n = 4u32;
-    let r = unsafe { RegGetValueW(HKEY_CURRENT_USER, wide(THEME).ptr(), wide("AppsUseLightTheme").ptr(), RRF_RT_REG_DWORD, None, Some(&mut v as *mut _ as *mut _), Some(&mut n)) };
-    r.ok().map_err(|e| format!("the setting can't be read: {}", e.message()))?;
-    Ok(v == 0)
+const PROGRAMS: &str = "AppsUseLightTheme";
+const TASKBAR: &str = "SystemUsesLightTheme";
+pub fn dark() -> Result<Dark, String> {
+    let read = |name| {
+        let mut v = 1u32;
+        let mut n = 4u32;
+        let r = unsafe { RegGetValueW(HKEY_CURRENT_USER, wide(THEME).ptr(), wide(name).ptr(), RRF_RT_REG_DWORD, None, Some(&mut v as *mut _ as *mut _), Some(&mut n)) };
+        // Where nobody ever chose, there is nothing, and Windows is light.
+        if r != ERROR_FILE_NOT_FOUND {
+            r.ok().map_err(|e| format!("the setting can't be read: {}", e.message()))?;
+        }
+        Ok::<_, String>(v == 0)
+    };
+    Ok(Dark { programs: read(PROGRAMS)?, taskbar: read(TASKBAR)? })
 }
-pub fn set_dark(on: bool) -> Result<(), String> {
-    let v = u32::from(!on);
-    for name in ["AppsUseLightTheme", "SystemUsesLightTheme"] {
+pub fn set_dark(to: Dark) -> Result<(), String> {
+    for (name, dark) in [(PROGRAMS, to.programs), (TASKBAR, to.taskbar)] {
+        let v = u32::from(!dark);
         unsafe { RegSetKeyValueW(HKEY_CURRENT_USER, wide(THEME).ptr(), wide(name).ptr(), REG_DWORD.0, Some(&v as *const _ as *const _), 4) }
             .ok()
             .map_err(|e| format!("the setting can't be changed: {}", e.message()))?;

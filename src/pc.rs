@@ -111,7 +111,7 @@ impl Pc {
         let is = |b: bool| if b { Reading::Yes } else { Reading::No };
         let from = |r: Result<bool, String>| r.map(is).unwrap_or_else(Reading::Unknown);
         match c {
-            Check::DarkMode { on } => from(system::dark().map(|d| d == *on)),
+            Check::DarkMode { on } => from(system::dark().map(|d| d.programs == *on)),
             Check::Volume { percent } => from(system::volume().map(|v| v.abs_diff(*percent) <= 1)),
             Check::Muted { on } => from(system::muted().map(|m| m == *on)),
             Check::WindowOpen { title, open } => {
@@ -214,8 +214,11 @@ impl Hands for Pc {
     fn set_muted(&mut self, on: bool) -> Result<(), Slip> {
         self.guarded(|| system::set_muted(on).map_err(Slip::Failed))
     }
-    fn set_dark(&mut self, on: bool) -> Result<(), Slip> {
-        self.guarded(|| system::set_dark(on).map_err(Slip::Failed))
+    fn dark(&mut self) -> Result<Dark, Slip> {
+        system::dark().map_err(Slip::Failed)
+    }
+    fn set_dark(&mut self, to: Dark) -> Result<(), Slip> {
+        self.guarded(|| system::set_dark(to).map_err(Slip::Failed))
     }
     fn apps(&mut self) -> Vec<String> {
         if self.apps.is_empty() {
