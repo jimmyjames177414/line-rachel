@@ -14,29 +14,38 @@ $parts = @(
   @{ Name = 'her'
      Url  = 'https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/sherpa-onnx-pocket-tts-int8-2026-01-26.tar.bz2'
      Sha  = 'f4da7c7bd465f7b91e89191487fe90504396a51d6f0bcf94d0787633e2657293' }
+  # Hears "Hey Rachel", and nothing else: KWS Zipformer, trained on GigaSpeech, licence Apache 2.0.
+  @{ Name = 'name'
+     Url  = 'https://github.com/k2-fsa/sherpa-onnx/releases/download/kws-models/sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01.tar.bz2'
+     Sha  = 'f170013b4716e41b62b9bfd809687c207cef798ef9bc6534d524e17af9b6561a' }
 )
-# Written when all parts are in place, so half a voice is never taken for a whole one.
+# The fingerprints of the parts that are in place. Each is written down when it is whole, so half a part is never taken for one.
 $mark = Join-Path $To 'complete.txt'
-$want = ($parts | ForEach-Object { $_.Sha }) -join ' '
-if ((Test-Path $mark) -and (Get-Content $mark -Raw).Trim() -eq $want) {
+$have = @(if (Test-Path $mark) { "$(Get-Content $mark -Raw)".Trim() -split ' ' })
+$left = @($parts | Where-Object { $have -notcontains $_.Sha -or -not (Test-Path (Join-Path $To $_.Name)) })
+if (-not $left) {
   Write-Host "The voice is there already."
   return
 }
 New-Item -ItemType Directory -Force $To | Out-Null
-foreach ($p in $parts) {
+foreach ($p in $left) {
   $file = Join-Path ([IO.Path]::GetTempPath()) ("talk-it-done-desktop-" + [Guid]::NewGuid().ToString('N') + '.tar.bz2')
   try {
     Write-Host "Fetching the $($p.Name)..."
     Invoke-WebRequest -UseBasicParsing -TimeoutSec 60 -Uri $p.Url -OutFile $file
     if ((Get-FileHash $file -Algorithm SHA256).Hash -ne $p.Sha) { throw "The $($p.Name) is not the file it should be. Nothing was unpacked." }
     $out = Join-Path $To $p.Name
+    # From here on it isn't whole.
+    $have = @($have | Where-Object { $_ -and $_ -ne $p.Sha })
+    Set-Content $mark ($have -join ' ')
     if (Test-Path $out) { Remove-Item $out -Recurse -Force }
     New-Item -ItemType Directory -Force $out | Out-Null
     & "$env:SystemRoot\System32\tar.exe" -xf $file -C $out --exclude 'test_wavs' --exclude '*.py'
     if ($LASTEXITCODE -ne 0) { throw "The $($p.Name) could not be unpacked." }
+    $have += $p.Sha
+    Set-Content $mark ($have -join ' ')
   } finally {
     Remove-Item $file -ErrorAction SilentlyContinue
   }
 }
-Set-Content $mark $want
 Write-Host "Done. The voice is in $To"

@@ -1,10 +1,10 @@
 //! touches: windows
-//! The small icon by the clock: type a task, switch the camera and the doors for the Echo and for Claude Code on and off, open
-//! the settings, quit.
+//! The small icon by the clock: type a task, switch the camera, the open microphone, the doors for the Echo and for Claude Code
+//! and the question for a new version on and off, open the settings, quit.
 use super::{typebox, wide, Wide};
 use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
 use std::sync::mpsc::Sender;
-use std::sync::OnceLock;
+use std::sync::{Mutex, OnceLock};
 use windows::Win32::Foundation::{CloseHandle, GetLastError, ERROR_ALREADY_EXISTS, HWND, LPARAM, LRESULT, POINT, WPARAM};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Threading::{CreateMutexW, OpenMutexW, SYNCHRONIZATION_SYNCHRONIZE};
@@ -15,18 +15,29 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 pub enum Pick {
     Type,
     Hand,
+    Name,
     Echo,
     Claude,
+    Versions,
+    Get,
     Settings,
     Quit,
 }
+const MENU: [(Pick, &str); 8] = [
+    (Pick::Type, "Type a task"),
+    (Pick::Hand, "Raise a hand to talk (camera)"),
+    (Pick::Name, "Listen for \"Hey Rachel\" (microphone)"),
+    (Pick::Echo, "Take requests from an Echo (Talk It Done)"),
+    (Pick::Claude, "Let Claude Code use this PC"),
+    (Pick::Versions, "Tell me about new versions"),
+    (Pick::Settings, "Settings"),
+    (Pick::Quit, "Quit"),
+];
 static TO: OnceLock<Sender<Pick>> = OnceLock::new();
-/// There is a mark beside "Raise a hand to talk".
-static HAND: AtomicBool = AtomicBool::new(false);
-/// There is one beside "Take requests from an Echo".
-static ECHO: AtomicBool = AtomicBool::new(false);
-/// And beside "Let Claude Code use this PC".
-static CLAUDE: AtomicBool = AtomicBool::new(false);
+/// What is switched on has a mark in the menu. In the order of `Pick`.
+static MARKS: [AtomicBool; 9] = [const { AtomicBool::new(false) }; 9];
+/// The newer version he was told about.
+static NEWER: Mutex<String> = Mutex::new(String::new());
 const CALL: u32 = WM_APP + 9;
 /// Setup looks for these three names in `scripts/setup.iss`: the window it asks to quit, the sign that a copy still runs, and
 /// the message of a copy that could not start.
@@ -67,33 +78,21 @@ pub fn only_copy() -> bool {
 unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
     if m == CALL && matches!(l.0 as u32, WM_RBUTTONUP | WM_LBUTTONUP | WM_CONTEXTMENU) {
         if let Ok(menu) = CreatePopupMenu() {
-            let words = [
-                (1, wide("Type a task"), false),
-                (4, wide("Raise a hand to talk (camera)"), HAND.load(SeqCst)),
-                (5, wide("Take requests from an Echo (Talk It Done)"), ECHO.load(SeqCst)),
-                (6, wide("Let Claude Code use this PC"), CLAUDE.load(SeqCst)),
-                (2, wide("Settings"), false),
-                (3, wide("Quit"), false),
-            ];
-            for (id, t, on) in &words {
-                let _ = AppendMenuW(menu, MF_STRING | if *on { MF_CHECKED } else { MF_UNCHECKED }, *id, t.ptr());
+            let newer = NEWER.lock().map(|n| n.clone()).unwrap_or_default();
+            let get = (!newer.is_empty()).then(|| (Pick::Get, format!("Get version {newer}")));
+            let all: Vec<(Pick, String)> = get.into_iter().chain(MENU.iter().map(|(p, t)| (*p, t.to_string()))).collect();
+            for (i, (p, t)) in all.iter().enumerate() {
+                let mark = if MARKS[*p as usize].load(SeqCst) { MF_CHECKED } else { MF_UNCHECKED };
+                // 0 means that nothing was picked.
+                let _ = AppendMenuW(menu, MF_STRING | mark, i + 1, wide(t).ptr());
             }
             let mut p = POINT::default();
             let _ = GetCursorPos(&mut p);
             let _ = SetForegroundWindow(h);
             let picked = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_NONOTIFY | TPM_BOTTOMALIGN, p.x, p.y, None, h, None).0;
             let _ = DestroyMenu(menu);
-            let what = match picked {
-                1 => Some(Pick::Type),
-                2 => Some(Pick::Settings),
-                3 => Some(Pick::Quit),
-                4 => Some(Pick::Hand),
-                5 => Some(Pick::Echo),
-                6 => Some(Pick::Claude),
-                _ => None,
-            };
-            if let (Some(p), Some(to)) = (what, TO.get()) {
-                let _ = to.send(p);
+            if let (Some((p, _)), Some(to)) = (all.get((picked - 1) as usize), TO.get()) {
+                let _ = to.send(*p);
             }
         }
         return LRESULT(0);
@@ -134,11 +133,15 @@ impl Tray {
         });
         Tray(rx.recv().unwrap_or(0))
     }
-    /// The marks in its menu.
-    pub fn mark(&self, hand: bool, echo: bool, claude: bool) {
-        HAND.store(hand, SeqCst);
-        ECHO.store(echo, SeqCst);
-        CLAUDE.store(claude, SeqCst);
+    /// A mark in its menu.
+    pub fn mark(&self, what: Pick, on: bool) {
+        MARKS[what as usize].store(on, SeqCst);
+    }
+    /// From now on the menu begins with "Get version ...".
+    pub fn offer(&self, version: &str) {
+        if let Ok(mut n) = NEWER.lock() {
+            *n = version.into();
+        }
     }
     /// What it says when the mouse is over it.
     pub fn say(&self, tip: &str) {

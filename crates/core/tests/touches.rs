@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 const SIGNS: &[(&str, &[&str])] = &[
     ("windows", &["windows::"]),
     ("files", &["std::fs", "MoveFileExW", "File::open", "File::create", ".is_file()", ".is_dir()", ".exists()"]),
-    ("internet", &["WinHttp", "TcpStream", "UdpSocket", "net::post"]),
+    ("internet", &["WinHttp", "TcpStream", "UdpSocket", "net::post", "net::get"]),
     ("programs", &["Command::new", "ShellExecute", "TerminateProcess", "LoadLibrary", "codex::", "Stops::start"]),
     ("keys", &["SendInput", "SetWindowsHookEx", "VK_RETURN"]),
     ("screen", &["IUIAutomation", "GetForegroundWindow", "BitBlt", "PrintWindow"]),

@@ -1,5 +1,5 @@
 //! touches: windows, internet
-//! One kind of request: send JSON to an AI service and read JSON back. It uses Windows' own web client, so the PC's proxy
+//! Two kinds of requests: send JSON to an AI service and read JSON back, and ask GitHub for the newest version. It uses Windows' own web client, so the PC's proxy
 //! and certificates count, and it stops at once when he does.
 use super::wide;
 use std::ffi::c_void;
@@ -35,9 +35,10 @@ pub fn post(url: &str, headers: &[(&str, String)], body: &str, seconds: i32, sto
     let (tx, rx) = channel();
     let (url, body) = (url.to_string(), body.to_string());
     let heads: String = headers.iter().map(|(k, v)| format!("{k}: {}\r\n", v.replace(['\r', '\n'], ""))).collect();
+    let heads = format!("Content-Type: application/json\r\n{heads}");
     // The request runs on a thread of its own and is simply left alone after a stop: its answer is thrown away.
     std::thread::spawn(move || {
-        let _ = tx.send(unsafe { talk(&url, &heads, &body, seconds) });
+        let _ = tx.send(unsafe { talk("POST", &url, &heads, &body, seconds) });
     });
     loop {
         match rx.recv_timeout(Duration::from_millis(40)) {
@@ -49,7 +50,12 @@ pub fn post(url: &str, headers: &[(&str, String)], body: &str, seconds: i32, sto
     }
 }
 
-unsafe fn talk(url: &str, heads: &str, body: &str, seconds: i32) -> Result<String, String> {
+/// Nothing of his goes along: no words, no name, no key.
+pub fn get(url: &str, seconds: i32) -> Result<String, String> {
+    unsafe { talk("GET", url, "Accept: application/json\r\n", "", seconds) }
+}
+
+unsafe fn talk(how: &str, url: &str, heads: &str, body: &str, seconds: i32) -> Result<String, String> {
     let secure = url.to_lowercase().starts_with("https://");
     let rest = url.split_once("://").map(|x| x.1).unwrap_or("");
     let (host, path) = rest.find('/').map(|i| rest.split_at(i)).unwrap_or((rest, "/"));
@@ -67,15 +73,14 @@ unsafe fn talk(url: &str, heads: &str, body: &str, seconds: i32) -> Result<Strin
     if c.0.is_null() {
         return Err(last("no connection"));
     }
-    let r =
-        H(WinHttpOpenRequest(c.0, wide("POST").ptr(), wide(path).ptr(), PCWSTR::null(), PCWSTR::null(), std::ptr::null(), if secure { WINHTTP_FLAG_SECURE } else { WINHTTP_OPEN_REQUEST_FLAGS(0) }));
+    let r = H(WinHttpOpenRequest(c.0, wide(how).ptr(), wide(path).ptr(), PCWSTR::null(), PCWSTR::null(), std::ptr::null(), if secure { WINHTTP_FLAG_SECURE } else { WINHTTP_OPEN_REQUEST_FLAGS(0) }));
     if r.0.is_null() {
         return Err(last("no request"));
     }
     // A key must never travel on to another address.
     let never = WINHTTP_OPTION_REDIRECT_POLICY_NEVER.to_ne_bytes();
     let _ = WinHttpSetOption(Some(r.0), WINHTTP_OPTION_REDIRECT_POLICY, Some(&never));
-    let h = wide(&format!("Content-Type: application/json\r\n{heads}"));
+    let h = wide(heads);
     let h = &h.slice()[..h.slice().len() - 1];
     WinHttpSendRequest(r.0, Some(h), Some(body.as_ptr() as *const _), body.len() as u32, body.len() as u32, 0).map_err(|_| last("no internet, or the service can't be reached"))?;
     WinHttpReceiveResponse(r.0, std::ptr::null_mut()).map_err(|_| last("the service did not answer"))?;
@@ -97,8 +102,8 @@ unsafe fn talk(url: &str, heads: &str, body: &str, seconds: i32) -> Result<Strin
     let t = String::from_utf8_lossy(&out).to_string();
     match code {
         200..=299 => Ok(t),
-        401 | 403 => Err("the service did not accept the key".into()),
-        404 => Err("the service doesn't know that address or model".into()),
+        401 | 403 if how == "POST" => Err("the service did not accept the key".into()),
+        404 if how == "POST" => Err("the service doesn't know that address or model".into()),
         429 => Err("the service says the limit is reached".into()),
         500..=599 => Err(format!("the service has a problem of its own ({code})")),
         _ => Err(format!("the service answered with error {code}")),

@@ -16,6 +16,7 @@ pub mod secret;
 pub mod shot;
 pub mod sound;
 pub mod speak;
+pub mod spotter;
 pub mod stop;
 pub mod system;
 pub mod tray;

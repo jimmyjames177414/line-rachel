@@ -58,6 +58,15 @@ $s.SetOutputToWaveFile("$env:RUNNER_TEMP\say.wav", $f); $s.Speak('Turn on dark m
 $t = & "$app\talk-it-done-desktop.exe" hear "$env:RUNNER_TEMP\say.wav" | Out-String
 Write-Host $t
 Check ($t -match '(?i)turn on dark mode') 'the installed app hears a spoken sentence'
+# Her name, and one that is almost her name.
+foreach ($w in 'I told Rachel about it. Hey Rachel, turn on dark mode, please.', 'Hey Richard, turn on dark mode, please.') {
+  $s = New-Object System.Speech.Synthesis.SpeechSynthesizer
+  $s.SetOutputToWaveFile("$env:RUNNER_TEMP\name.wav", $f); $s.Speak($w); $s.Dispose()
+  $t = & "$app\talk-it-done-desktop.exe" name "$env:RUNNER_TEMP\name.wav" | Out-String
+  Write-Host $t
+  if ($w -match 'Richard') { Check ($t -match "her name isn't in it") 'another name is nothing to her' }
+  else { Check ($t -match '(?i)her name, and then: turn on dark mode' -and ([regex]::Matches($t, 'her name')).Count -eq 1) 'she hears her name when she is called, and what comes after it' }
+}
 $t = & "$app\talk-it-done-desktop.exe" hand tests\hands | Out-String
 Write-Host $t
 foreach ($up in 'raised', 'raised-far', 'raised-leaning') { Check ($t -match "(?m)^$up\.png: a raised hand") "it sees the hand in $up.png" }
@@ -74,10 +83,14 @@ $two.Refresh()
 Check ($two.MainWindowTitle -eq "Talk It Done Desktop can't start") 'a second copy says that one runs already'
 Check (-not $run.HasExited) 'and the first one stays'
 $voice = (Get-Item "$app\voice\complete.txt").LastWriteTimeUtc
+$model = (Get-Item "$app\voice\model").CreationTimeUtc
+# As after a version that couldn't hear her name yet: only that part is fetched.
+Remove-Item "$app\voice\name" -Recurse -Force
 $null = Setup 'update'
 Check ($run.HasExited -and $run.ExitCode -eq 0) 'the running copy quit by itself before the update'
 Check ($two.HasExited) 'and the message of the second one was closed'
-Check ((Get-Item "$app\voice\complete.txt").LastWriteTimeUtc -eq $voice) 'the voice was not fetched again'
+Check ((Test-Path "$app\voice\name") -and (Get-Item "$app\voice\complete.txt").LastWriteTimeUtc -gt $voice) 'the part that was missing was fetched'
+Check ((Get-Item "$app\voice\model").CreationTimeUtc -eq $model) 'and the others were not fetched again'
 
 # Away with it, also while it runs.
 $run = Start-App

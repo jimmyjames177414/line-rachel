@@ -6,6 +6,7 @@
 //! talk-it-done-desktop hear <file>     prints the words in a WAV file (16 kHz, 16 bit, one channel)
 //! talk-it-done-desktop say "<words>" [file]  her voice: writes a WAV file, and prints what the app itself hears in it
 //! talk-it-done-desktop hand [picture]  says if there is a raised hand in a picture; without one it watches the camera for 15 seconds
+//! talk-it-done-desktop name <file>     says where "Hey Rachel" is in a WAV file, and what comes after it
 //! talk-it-done-desktop from-echo       reads one request from the input and hands it to the app that runs (see docs/details.md)
 //! talk-it-done-desktop mcp             Claude Code starts this to use the PC through the app that runs (see docs/details.md)
 //! talk-it-done-desktop key <service>   reads a key from the input and keeps it in Windows' Credential Manager
@@ -21,7 +22,7 @@ fn main() {
 fn main() -> std::process::ExitCode {
     use line_core::screen::{place, Place};
     use std::process::ExitCode;
-    use talk_it_done_desktop::{app, lookout, mcp, models::Brain, settings::Settings, win};
+    use talk_it_done_desktop::{app, caller, lookout, mcp, models::Brain, releases, settings::Settings, win};
     use windows::Win32::System::Console::{AttachConsole, ATTACH_PARENT_PROCESS};
     use windows::Win32::UI::HiDpi::{SetProcessDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2};
     use windows::Win32::UI::WindowsAndMessaging::{MessageBoxW, MB_ICONWARNING, MB_OK};
@@ -67,6 +68,7 @@ fn main() -> std::process::ExitCode {
         }
         Some("hear") => say(hear(&word)),
         Some("hand") => say(Settings::load().and_then(|s| lookout::report(&s.camera, &s.voice_folder(), &word, &s.no_call))),
+        Some("name") => say(Settings::load().and_then(|s| caller::report(&s.voice_folder(), &word))),
         Some("from-echo") => {
             use std::io::{BufRead, Read, Write};
             let mut l = String::new();
@@ -106,13 +108,23 @@ fn main() -> std::process::ExitCode {
                     true => format!("raising a hand: {}", lookout::ready(&s.camera, &s.voice_folder(), &s.no_call).unwrap_or_else(|e| e)),
                     false => "raising a hand: switched off".into(),
                 },
+                match s.hey_rachel {
+                    true => line("her name", win::spotter::Spotter::new(&s.voice_folder()).map(|_| ())),
+                    false => "her name: switched off".into(),
+                },
+                match s.new_versions.then(releases::ask) {
+                    None => "newest version: not asked, it is switched off".into(),
+                    Some(Ok(None)) => format!("newest version: yes, {}", releases::OURS),
+                    Some(Ok(Some(v))) => format!("newest version: no, there is {v}"),
+                    Some(Err(e)) => format!("newest version: {e}"),
+                },
                 line("AI", Brain::new(s.model.clone()).ready()),
                 format!("programs in the Start menu: {}", win::system::apps().len()),
             ]
             .join("\n")
         })),
         Some("say") => say(voice(&word, args.get(2))),
-        Some(_) => say(Err("I know: do, look, windows, hear, say, hand, from-echo, mcp, key, check".into())),
+        Some(_) => say(Err("I know: do, look, windows, hear, say, hand, name, from-echo, mcp, key, check".into())),
     }
 }
 
@@ -144,9 +156,7 @@ fn voice(words: &str, file: Option<&String>) -> Result<String, String> {
 #[cfg(windows)]
 fn hear(file: &str) -> Result<String, String> {
     use talk_it_done_desktop::{settings::Settings, win::mic};
-    let b = std::fs::read(file).map_err(|e| e.to_string())?;
-    let at = b.windows(4).position(|w| w == b"data").ok_or("not a WAV file")? + 8;
-    let f: Vec<f32> = b.get(at..).unwrap_or_default().as_chunks::<2>().0.iter().map(|c| i16::from_le_bytes([c[0], c[1]]) as f32 / 32768.0).collect();
+    let f = mic::from_file(file)?;
     let ear = mic::Ear::new(&Settings::load()?.voice_folder())?;
     let mut h = ear.listen();
     let t = std::time::Instant::now();

@@ -4,6 +4,8 @@
 #[cfg(windows)]
 pub mod app;
 #[cfg(windows)]
+pub mod caller;
+#[cfg(windows)]
 pub mod diary;
 #[cfg(windows)]
 pub mod files;
@@ -17,6 +19,8 @@ pub mod mcp;
 pub mod models;
 #[cfg(windows)]
 pub mod pc;
+#[cfg(windows)]
+pub mod releases;
 #[cfg(windows)]
 pub mod settings;
 #[cfg(windows)]

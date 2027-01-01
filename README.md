@@ -66,11 +66,13 @@ One file at a time, only between your own folders, and never over a file that is
 
 "Put in when my train arrives. It's in the other window." She can look at every open window, also behind others and on another screen, read one where it is, or bring it to the front. She presses and types only in the window you can see. [How that works](docs/details.md#other-windows).
 
-### Raise a hand, and she listens
+### Raise a hand or call her, and she listens
 
 With a camera you can talk without touching anything. Raise an open hand, wait two seconds for the two notes, say what you want, and lower it. **As long as your hand is up, she listens.** It does what holding F9 does, and F9 still works.
 
-It is off until you switch it on: click the icon by the clock and choose **Raise a hand to talk (camera)**. Then the camera is on all the time, and so is its light. Each picture is looked at on your PC and forgotten. None is saved, and none is sent to anybody, not even to the AI. [What counts as a raised hand](docs/details.md#raise-a-hand).
+**Or call her: "Hey Rachel, open the calculator."** She listens until you stop talking. For that, choose **Listen for "Hey Rachel" (microphone)** in the menu of the icon by the clock. Then the microphone is on all the time. Its sound is listened to on your PC and forgotten. [What she does with it](docs/details.md#hey-rachel).
+
+The raised hand is off until you switch it on, too: choose **Raise a hand to talk (camera)** in the same menu. Then the camera is on all the time, and so is its light. Each picture is looked at on your PC and forgotten. None is saved, and none is sent to anybody, not even to the AI. [What counts as a raised hand](docs/details.md#raise-a-hand).
 
 ### Claude Code can use your PC through her
 
@@ -91,7 +93,7 @@ She says every answer, and a yes-or-no question ends with how to answer it. She 
 You need Windows 11 and one AI to plan the steps.
 
 1. Download `talk-it-done-desktop-setup.exe` from the [newest release](https://github.com/jimmyjames177414/talk-it-done-desktop/releases/latest) and start it. Press **Install**. It needs no admin rights.
-2. It also fetches what she needs to hear and to speak: about 230 MB, and 375 MB on your disk. Without internet the rest is installed and you can type. Run the setup again to get speech later.
+2. It also fetches what she needs to hear and to speak: about 250 MB, and 395 MB on your disk. Without internet the rest is installed and you can type. Run the setup again to get speech later.
 3. The app is in the Start menu as **Talk It Done Desktop**. When it runs, an icon sits by the clock.
 
 Then hold **F9** and try one of these:
@@ -127,11 +129,12 @@ flowchart LR
 - **Your voice stays on your PC.** Speech becomes text here. The AI gets that text and a list of the buttons and texts in the window in front. When a task is about another window, it also gets the titles of your open windows and the text of the one it needs, and the panel says which one is being read. When a name fits several programs or files, it also gets the names of those programs or the endings of those files. **It never gets sound.**
 - **A picture only when it takes one.** When names and texts can't answer you, such as what a chart shows or which colour something has, the AI can ask for a picture. It gets one window, never the whole screen, and the panel says which one. Password fields, and texts that look like a key or a card number, are painted black first. It goes along with one question only, and [isn't kept](docs/details.md#pictures). `"pictures": false` in the settings turns this off.
 - **The camera is off until you switch it on.** Then it only looks for a raised hand, on your PC. Pictures of you are never saved or sent. When the PC is locked, the camera is off. A raised hand opens the microphone and can't do anything else: it never says yes, and it never stops a task.
+- **The microphone is open only while you want it to be:** while you hold F9 or your hand is up. Only when you switch on "Hey Rachel" is it open all the time, and then the icon by the clock says so. Two and a half seconds of sound are kept in memory, never on the disk. When the PC is locked, it is off. Calling her can't do more than a raised hand can: it never says yes, and it never stops a task.
 - **She doesn't look at banks and password managers**, takes no picture of them, leaves them off the list of open windows, and she never types into password fields.
 - **Pages can't give her orders.** After she has read a page, a mail or a document, or looked at a picture, she asks before she acts anywhere else, unless you named that program or site yourself.
 - **Rules only add questions.** The rules are plain code and are read before every step the AI plans. A rule can add a question and never take one away.
 - **No stop, no work.** If the stop program is gone, the app does nothing at all.
-- **Tested where it counts.** Almost 200 tests of the thinking part, and 23 on real windows, most of them with real keys, on GitHub's Windows machine. In one of them the AI lies about being done, and it is found out. In another, 2,000 made-up tasks run on a pretend PC that breaks at random, and "done" is only allowed when it is true.
+- **Tested where it counts.** More than 200 tests of the thinking part, and 23 on real windows, most of them with real keys, on GitHub's Windows machine. In one of them the AI lies about being done, and it is found out. In another, 2,000 made-up tasks run on a pretend PC that breaks at random, and "done" is only allowed when it is true.
 
 ## What she can't do yet
 
@@ -144,8 +147,9 @@ An app that doesn't claim what it hasn't checked needs a README like that, too.
 - No blind person has tried it yet. It was tested beside one screen reader, NVDA, on a test machine.
 - It has not been tried with two screens or with a scaled screen.
 - A raised hand has to be open and point up, within about two metres of the camera. In our test with photos of other people, 9 of 10 raised hands were found in a single look. A hand that rests on your cheek or your neck can look like one. Then she listens until it is gone, and **takes what she heard for a task**, also when you were talking to somebody in the room. The two notes and the panel tell you. Looking costs the PC a little all the time: on ours, about a quarter of one of its 20 cores.
-- She doesn't listen for her name. She understands English and Chinese and speaks English. Other alphabets are read by the voice Windows has.
-- The app doesn't update by itself, and the setup isn't signed.
+- "Hey Rachel" was tried with made voices only: 160 of 168 were heard, with some noise around them, and five and a half hours of other people talking never woke her up. Your own voice may do better or worse. If somebody at home has that name, leave it off. She understands English and Chinese and speaks English. Other alphabets are read by the voice Windows has.
+- The app doesn't update by itself. It can tell you when there is a newer version: **Tell me about new versions** in the menu of the icon by the clock. The setup isn't signed.
+- She works in turns: she looks, asks the AI, and then does up to four steps. That takes some seconds each time. An AI that watches the screen all the time, as [Skydive](https://openai.com/index/meet-skydive/) does, would be quicker. That is the next big idea, and it isn't built.
 
 ## Which AI
 
@@ -162,7 +166,7 @@ Keys are kept in Windows' Credential Manager, not in the settings file.
 
 **Without any AI** she knows: open a program or a well-known site, volume, mute, dark and light mode, the time, and "undo that".
 
-More about [files](docs/details.md#files), [Show me](docs/details.md#show-me), [Claude Code](docs/details.md#from-claude-code), [using her without looking](docs/details.md#without-looking) and [what is written down](docs/details.md#what-is-written-down).
+More about [files](docs/details.md#files), [Show me](docs/details.md#show-me), [Claude Code](docs/details.md#from-claude-code), [Hey Rachel](docs/details.md#hey-rachel), [using her without looking](docs/details.md#without-looking) and [what is written down](docs/details.md#what-is-written-down).
 
 ## For whoever works on it
 

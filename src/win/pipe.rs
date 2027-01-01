@@ -7,6 +7,8 @@ use super::tray::{app_runs, PRACTICE};
 use super::{text, wide, Owned};
 use crate::settings::Settings;
 use line_core::echo::State;
+use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
+use std::sync::mpsc::{channel, RecvTimeoutError};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use windows::core::PWSTR;
@@ -15,7 +17,8 @@ use windows::Win32::Security::Authorization::*;
 use windows::Win32::Security::*;
 use windows::Win32::Storage::FileSystem::*;
 use windows::Win32::System::Pipes::*;
-use windows::Win32::System::Threading::{GetCurrentProcess, GetProcessTimes, OpenProcess, OpenProcessToken, PROCESS_QUERY_LIMITED_INFORMATION};
+use windows::Win32::System::Threading::{GetCurrentProcess, GetCurrentThreadId, GetProcessTimes, OpenProcess, OpenProcessToken, OpenThread, PROCESS_QUERY_LIMITED_INFORMATION, THREAD_TERMINATE};
+use windows::Win32::System::IO::CancelSynchronousIo;
 
 /// So many can be at one door at once.
 pub const PLACES: u32 = 8;
@@ -23,12 +26,47 @@ const ROOM: u32 = 64 * 1024;
 /// So long somebody waits for a place, or for an app that is just starting.
 const WAIT_MS: u64 = 3000;
 
-pub struct Pipe(Owned);
+/// Somebody who doesn't read what comes back for so long is sent away. Otherwise one could keep a place for ever.
+const READS_MS: u64 = if cfg!(test) { 700 } else { 5000 };
+/// Handed over in pieces, so that a long answer to a slow reader isn't taken for one that nobody reads.
+const PIECE: usize = 16 * 1024;
+
+fn break_off(thread: &Owned) {
+    unsafe {
+        let _ = CancelSynchronousIo(thread.0);
+    }
+}
+
+/// The pipe, and whether the other side has stopped reading.
+pub struct Pipe(Owned, AtomicBool);
 impl Pipe {
+    fn of(h: HANDLE) -> Self {
+        Pipe(Owned(h), AtomicBool::new(false))
+    }
     pub fn write(&self, line: &str) {
-        unsafe {
-            let _ = WriteFile(self.0 .0, Some(line.as_bytes()), None, None);
-        }
+        // Windows waits without an end for room in the pipe. A second thread breaks that off.
+        let Ok(me) = (unsafe { OpenThread(THREAD_TERMINATE, false, GetCurrentThreadId()) }).map(Owned) else {
+            self.1.store(true, SeqCst);
+            return;
+        };
+        let (tell, told) = channel::<()>();
+        std::thread::scope(|s| {
+            s.spawn(move || loop {
+                match told.recv_timeout(Duration::from_millis(READS_MS)) {
+                    Ok(()) => {}
+                    Err(RecvTimeoutError::Timeout) => break_off(&me),
+                    Err(RecvTimeoutError::Disconnected) => break,
+                }
+            });
+            for piece in line.as_bytes().chunks(PIECE) {
+                if self.1.load(SeqCst) || unsafe { WriteFile(self.0 .0, Some(piece), None, None) }.is_err() {
+                    self.1.store(true, SeqCst);
+                    break;
+                }
+                let _ = tell.send(());
+            }
+            drop(tell);
+        });
     }
     /// Which program came through the door, as Windows says and not as it says itself: its number, and when it was started,
     /// because numbers are used again.
@@ -47,6 +85,9 @@ impl Pipe {
         let end = Instant::now() + Duration::from_millis(ms);
         loop {
             let mut there = 0u32;
+            if self.1.load(SeqCst) {
+                return true;
+            }
             if unsafe { PeekNamedPipe(self.0 .0, None, 0, None, Some(&mut there), None) }.is_err() || there > 0 {
                 return true;
             }
@@ -57,6 +98,9 @@ impl Pipe {
         }
     }
     fn read(&self) -> Option<Vec<u8>> {
+        if self.1.load(SeqCst) {
+            return None;
+        }
         let (mut b, mut n) = (vec![0u8; 64 * 1024], 0u32);
         unsafe { ReadFile(self.0 .0, Some(&mut b), Some(&mut n), None) }.ok()?;
         b.truncate(n as usize);
@@ -138,7 +182,7 @@ fn place(door: &str, user: &str, first: bool) -> windows::core::Result<Pipe> {
         if h.is_invalid() {
             return Err(e);
         }
-        Ok(Pipe(Owned(h)))
+        Ok(Pipe::of(h))
     }
 }
 
@@ -204,7 +248,7 @@ pub fn knock(door: &str, on: impl Fn(&Settings) -> bool, off: &str) -> Result<Pi
                 Err(e) => return Err(failed(e)),
             }
         };
-        let p = Pipe(Owned(h));
+        let p = Pipe::of(h);
         // Another program could have put up a door of this name.
         let mut pid = 0;
         let ours = whole(&path_of(std::process::id()));
@@ -235,6 +279,35 @@ mod tests {
             let there = PSID(&raw mut (*(entry as *mut ACCESS_ALLOWED_ACE)).SidStart as *mut _);
             assert!(EqualSid(there, mine).is_ok(), "{list} {user}");
         }
+    }
+    #[test]
+    fn who_never_reads_is_sent_away() {
+        let (tell, told) = channel();
+        let tell = std::sync::Mutex::new(tell);
+        open("stuck", move |p| {
+            let from = Instant::now();
+            p.write(&"x".repeat(4 * ROOM as usize));
+            let after = Lines::new(p, 100).next(5000);
+            let _ = tell.lock().unwrap().send((from.elapsed(), after));
+        })
+        .unwrap();
+        let all: Vec<Pipe> = (0..PLACES).map(|_| knock("stuck", |_| true, "").unwrap()).collect();
+        for _ in 0..PLACES {
+            let (time, after) = told.recv_timeout(Duration::from_secs(10)).expect("it waits for ever");
+            assert!(time >= Duration::from_millis(READS_MS) && time < Duration::from_secs(4), "{time:?}");
+            assert_eq!(after, Came::Gone);
+        }
+        // All of them are still here, and there is room for the next one, a fifth of a second later.
+        std::thread::sleep(Duration::from_millis(500));
+        let p = Arc::new(knock("stuck", |_| true, "").unwrap());
+        // Who reads slowly gets everything.
+        let (mut got, from) = (0, Instant::now());
+        while got < 4 * ROOM as usize {
+            std::thread::sleep(Duration::from_millis(250));
+            got += p.read().expect("it was sent away").len();
+        }
+        assert!(from.elapsed() > Duration::from_millis(READS_MS), "all of it together takes longer than one piece may");
+        drop(all);
     }
     #[test]
     fn lines_come_whole() {
