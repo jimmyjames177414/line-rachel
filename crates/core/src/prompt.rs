@@ -52,8 +52,7 @@ const MOST_WINDOWS: usize = 30;
 
 /// Takes out keys, tokens and card numbers, line breaks and invisible characters, and cuts what is too long.
 pub fn clean(s: &str, most: usize) -> String {
-    let flat: String =
-        s.chars().map(|c| if c.is_control() { ' ' } else { c }).filter(|c| !matches!(c, '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2060}'..='\u{2069}' | '\u{feff}')).collect();
+    let flat = flat(s);
     let mut out = if looks_secret(&flat) {
         let words: Vec<&str> = flat.split(' ').map(|w| if secret_word(w.trim_matches(|c: char| !c.is_alphanumeric() && c != '-')) { "[hidden]" } else { w }).collect();
         let joined = words.join(" ");
@@ -68,7 +67,13 @@ pub fn clean(s: &str, most: usize) -> String {
     if out.chars().count() > most {
         out = out.chars().take(most - 1).chain(['…']).collect();
     }
-    out.trim().replace("END", "End").replace("SCREEN", "Screen")
+    trim(&out)
+}
+fn flat(s: &str) -> String {
+    s.chars().map(|c| if c.is_control() { ' ' } else { c }).filter(|c| !matches!(c, '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2060}'..='\u{2069}' | '\u{feff}')).collect()
+}
+fn trim(s: &str) -> String {
+    s.trim().replace("END", "End").replace("SCREEN", "Screen")
 }
 
 /// Text from the screen. Addresses in it carry sign-in codes behind the question mark, and sometimes in the path.
@@ -82,6 +87,26 @@ fn seen(s: &str, most: usize) -> String {
         }
     };
     clean(&s.split(char::is_whitespace).map(short).collect::<Vec<_>>().join(" "), most)
+}
+
+/// The whole text as the AI would see it, if there were room for all of it.
+pub fn shown(s: &str) -> String {
+    seen(&s.replace("\r\n", "\n"), usize::MAX)
+}
+/// A window as the AI sees it.
+pub fn as_shown(mut s: Screen) -> Screen {
+    s.window.title = shown(&s.window.title);
+    s.window.page = s.window.page.map(|p| shown(&p));
+    for i in &mut s.items {
+        i.name = shown(&i.name);
+        i.value = i.value.as_ref().map(|v| shown(v));
+    }
+    s
+}
+/// These words, as they would stand there. None: a part of them would be hidden.
+pub fn can_show(s: &str) -> Option<String> {
+    let all = trim(&flat(&s.replace("\r\n", "\n")).split(char::is_whitespace).collect::<Vec<_>>().join(" "));
+    Some(shown(s)).filter(|t| *t == all)
 }
 
 pub fn screen(s: &Screen) -> String {

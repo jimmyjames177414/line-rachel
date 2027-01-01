@@ -15,7 +15,7 @@ use windows::Win32::Security::Authorization::*;
 use windows::Win32::Security::*;
 use windows::Win32::Storage::FileSystem::*;
 use windows::Win32::System::Pipes::*;
-use windows::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
+use windows::Win32::System::Threading::{GetCurrentProcess, GetProcessTimes, OpenProcess, OpenProcessToken, PROCESS_QUERY_LIMITED_INFORMATION};
 
 /// So many can be at one door at once.
 pub const PLACES: u32 = 8;
@@ -28,6 +28,18 @@ impl Pipe {
     pub fn write(&self, line: &str) {
         unsafe {
             let _ = WriteFile(self.0 .0, Some(line.as_bytes()), None, None);
+        }
+    }
+    /// Which program came through the door, as Windows says and not as it says itself: its number, and when it was started,
+    /// because numbers are used again.
+    pub fn whose(&self) -> Option<(u32, u64)> {
+        unsafe {
+            let (mut pid, mut t) = (0, [FILETIME::default(); 4]);
+            GetNamedPipeClientProcessId(self.0 .0, &mut pid).ok()?;
+            let p = Owned(OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?);
+            let [begun, ended, kernel, user] = &mut t;
+            GetProcessTimes(p.0, begun, ended, kernel, user).ok()?;
+            Some((pid, (begun.dwHighDateTime as u64) << 32 | begun.dwLowDateTime as u64))
         }
     }
     /// Something has come, or the other side is gone: a read comes back at once.
@@ -70,7 +82,9 @@ impl Lines {
     pub fn new(pipe: Arc<Pipe>, longest: usize) -> Self {
         Lines { pipe, all: vec![], longest }
     }
+    /// Within this time. Half a line doesn't make it longer.
     pub fn next(&mut self, ms: u64) -> Came {
+        let end = Instant::now() + Duration::from_millis(ms);
         loop {
             if let Some(n) = self.all.iter().position(|b| *b == b'\n') {
                 let l: Vec<u8> = self.all.drain(..=n).collect();
@@ -79,7 +93,7 @@ impl Lines {
             if self.all.len() > self.longest {
                 return Came::Gone;
             }
-            if !self.pipe.waits_for(ms) {
+            if !self.pipe.waits_for(end.saturating_duration_since(Instant::now()).as_millis() as u64) {
                 return Came::Nothing;
             }
             match self.pipe.read() {
@@ -225,6 +239,7 @@ mod tests {
     #[test]
     fn lines_come_whole() {
         open("lines", |p| {
+            assert_eq!(p.whose().map(|w| w.0), Some(std::process::id()));
             let mut l = Lines::new(p.clone(), 100);
             while let Came::Line(t) = l.next(2000) {
                 p.write(&format!("{t}!\n"));
@@ -239,6 +254,12 @@ mod tests {
         std::thread::sleep(Duration::from_millis(50));
         p.write("ße\nand more\nhalf");
         assert_eq!((l.next(2000), l.next(2000), l.next(100)), (Came::Line("Grüße!".into()), Came::Line("and more!".into()), Came::Nothing));
+        // One letter at a time doesn't hold anybody up.
+        let (slow, from) = (p.clone(), Instant::now());
+        let t = std::thread::spawn(move || (0..10).for_each(|_| (slow.write("."), std::thread::sleep(Duration::from_millis(50))).1));
+        assert_eq!(l.next(200), Came::Nothing);
+        assert!(from.elapsed() < Duration::from_millis(450));
+        t.join().unwrap();
         p.write(&"x".repeat(200));
         assert_eq!(l.next(3000), Came::Gone, "too long for a line");
     }

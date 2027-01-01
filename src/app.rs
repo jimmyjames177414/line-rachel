@@ -39,6 +39,10 @@ struct Tickets {
     /// The last one that came from another room, and the last one of another program.
     far: AtomicU64,
     guest: AtomicU64,
+    /// Goes up when a yes that another program got no longer counts: he switched that off, or the PC was locked.
+    yes: AtomicU64,
+    /// Until then no other program may come, because he has just stopped one or said no.
+    quiet: AtomicU64,
 }
 impl Tickets {
     fn next(&self) -> u64 {
@@ -105,6 +109,9 @@ struct Room {
     stops: Arc<Stops>,
     knocks: Mutex<Sender<Knock>>,
 }
+/// After a no or a stop, other programs leave him alone for so long. Otherwise one that asks again at once would keep the talk
+/// key from him.
+const QUIET_MS: u64 = 10_000;
 /// So long the loop may be held up. After that it counts as busy.
 const KNOCK_MS: u64 = 2000;
 /// Is there room for somebody at a door? In this order: a shut door says nothing about the PC.
@@ -145,8 +152,12 @@ impl Host for Room {
     fn visit(&self, g: Guest) -> bool {
         self.hand_in(Work::Visit(g))
     }
-    fn gone(&self) {
-        self.stops.stop_now();
+    fn gone(&self, n: u64) {
+        // Without a number it hasn't begun, and then it doesn't.
+        if n > 0 {
+            self.tickets.off.fetch_max(n, SeqCst);
+            self.stops.stop_now();
+        }
     }
 }
 impl Desk for Room {
@@ -191,19 +202,20 @@ fn far(session: &mut Session, pc: &mut Pc, task: &str, to: Reply) -> Ending {
 /// goes first.
 fn visit(session: &mut Session, pc: &mut Pc, g: Guest, same: bool, alive: impl Fn() -> bool) -> Ending {
     pc.answer_to(Some(For::Program(g)));
-    let end = session.visit(pc, same);
-    const ASK_HIM: &str = "Ask them before you go on. Steps before that may have been done.";
+    let (end, steps) = session.visit(pc, same);
+    const ASK_HIM: &str = "Ask them before you go on.";
     let (words, bad) = match &end {
-        Ending::Stopped if locked() => ("The PC was locked, so this stopped.".into(), true),
-        Ending::Stopped if pc.stops.taken() => (format!("The person took the mouse or the keys, so this stopped. {ASK_HIM}"), true),
-        Ending::Stopped if !alive() => ("The person or another program uses the app now, so this ended. Look again before you go on.".into(), true),
-        Ending::Stopped => (format!("The person stopped this. {ASK_HIM}"), true),
-        Ending::SaidNo => ("The person said no, or nobody was there to answer. That step was not done. Ask them in your own words before you try it again or in another way.".into(), true),
+        Ending::Stopped if locked() => (format!("The PC was locked, so this stopped. {steps}"), true),
+        Ending::Stopped if pc.stops.taken() => (format!("The person took the mouse or the keys, so this stopped. {steps}{ASK_HIM}"), true),
+        Ending::Stopped if !alive() => (format!("The person or another program uses the app now, so this ended. {steps}Look again before you go on."), true),
+        Ending::Stopped => (format!("The person stopped this. {steps}{ASK_HIM}"), true),
+        Ending::SaidNo => (format!("The person said no, or nobody was there to answer. {steps}Ask them in your own words before you try it again or in another way."), true),
         Ending::Checked(Outcome::Done | Outcome::AlreadySo | Outcome::Unsure(_)) => (pc.said().into(), false),
-        _ => (pc.said().into(), true),
+        Ending::Checked(_) => (pc.said().into(), true),
+        _ => (format!("{steps}{}", pc.said()), true),
     };
     if let Some(For::Program(g)) = pc.answer_to(None) {
-        g.end(&words, bad, end == Ending::Stopped);
+        g.end(words.trim(), bad, end == Ending::Stopped);
     }
     end
 }
@@ -325,8 +337,8 @@ pub fn run() -> Result<(), String> {
         std::thread::spawn(move || {
             let mut pc = Pc::new(&s, stops.clone(), line, mouth);
             let mut session = Session::default();
-            // The program that was here last.
-            let mut who = String::new();
+            // The program that was here last, and whether a yes it got can still count.
+            let mut who = (None, 0);
             for (n, work) in inbox {
                 let his = matches!(work, Work::His(_));
                 session.from_far(matches!(work, Work::Echo(..)));
@@ -337,8 +349,13 @@ pub fn run() -> Result<(), String> {
                         Work::His(task) => session.run(&mut pc, &task),
                         Work::Echo(task, to) => far(&mut session, &mut pc, &task, to),
                         Work::Visit(g) => {
-                            let same = std::mem::replace(&mut who, g.who.clone()) == g.who;
-                            visit(&mut session, &mut pc, g, same, || tickets.alive(n))
+                            let now = (g.who, tickets.yes.load(SeqCst));
+                            let same = now.0.is_some() && std::mem::replace(&mut who, now) == now;
+                            let end = visit(&mut session, &mut pc, g, same, || tickets.alive(n));
+                            if end == Ending::SaidNo || end == Ending::Stopped && tickets.alive(n) {
+                                tickets.quiet.store(now_ms() + QUIET_MS, SeqCst);
+                            }
+                            end
                         }
                     }
                 } else {
@@ -503,8 +520,11 @@ pub fn run() -> Result<(), String> {
                     let kept = opened.and_then(|_| Settings::change(|s| s.claude_code = on));
                     claude = on && kept.is_ok();
                     claudes.iter().for_each(|d| d.set(claude));
-                    if !claude && tickets.is_guest() {
-                        halt();
+                    if !claude {
+                        tickets.yes.fetch_add(1, SeqCst);
+                        if tickets.is_guest() {
+                            halt();
+                        }
                     }
                     news = Some(match kept {
                         Ok(()) if on => {
@@ -585,27 +605,33 @@ pub fn run() -> Result<(), String> {
                         to.send(State::Heard, "");
                         Ok(tickets.next_far())
                     }
-                    (State::Ready, _) => {
+                    (State::Ready, Work::Visit(_)) if now_ms() < tickets.quiet.load(SeqCst) => Err((State::Busy, guest::JUST_STOPPED)),
+                    (State::Ready, Work::Visit(g)) => {
                         halt();
-                        Ok(tickets.next_guest())
+                        let n = tickets.next_guest();
+                        g.comes_in(n);
+                        Ok(n)
                     }
-                    (s, _) => Err(s),
+                    (s, _) => Err((s, guest::why_not(s))),
                 };
                 match (n, k.work) {
                     (Ok(n), work) => {
                         stops.expect();
                         let _ = tasks.send((n, work));
                     }
-                    (Err(s), Work::Echo(_, to)) => say_state(&to, s),
-                    (Err(s), Work::Visit(g)) => g.refuse(s),
+                    (Err((s, _)), Work::Echo(_, to)) => say_state(&to, s),
+                    (Err((_, why)), Work::Visit(g)) => g.refuse(why),
                     (Err(_), Work::His(_)) => {}
                 }
             }
         }
         if now_ms().saturating_sub(looked) > 1000 {
             looked = now_ms();
-            if (tickets.is_far() || tickets.is_guest()) && locked() {
-                halt();
+            if (claude || tickets.is_far()) && locked() {
+                tickets.yes.fetch_add(1, SeqCst);
+                if tickets.is_far() || tickets.is_guest() {
+                    halt();
+                }
             }
         }
         match talk.recv_timeout(Duration::from_millis(60)) {

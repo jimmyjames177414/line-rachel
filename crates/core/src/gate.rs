@@ -267,12 +267,16 @@ pub fn judge(f: &Facts) -> Verdict {
                 add(ask(Rule::PowerfulApp, "this program can change the whole PC"));
             }
         }
-        Step::MoveFile { from, to } if !f.moves.contains(&Crossing::of(from, to)) => {
+        // Another program is asked about every move, and only once about each.
+        Step::MoveFile { from, to } if f.guest || !f.moves.contains(&Crossing::of(from, to)) => {
             // Short, because the panel holds four lines.
-            let why = match Crossing::of(from, to) {
-                Crossing::No => "one yes counts for all such moves in this task",
-                Crossing::IntoCloud => "this puts it into OneDrive. One yes counts for all such moves",
-                Crossing::OutOfCloud => "this takes it out of OneDrive, also for others. One yes counts for all such moves",
+            let why = match (Crossing::of(from, to), f.guest) {
+                (Crossing::No, false) => "one yes counts for all such moves in this task",
+                (Crossing::IntoCloud, false) => "this puts it into OneDrive. One yes counts for all such moves",
+                (Crossing::OutOfCloud, false) => "this takes it out of OneDrive, also for others. One yes counts for all such moves",
+                (Crossing::No, true) => "another program wants this, and not you yourself",
+                (Crossing::IntoCloud, true) => "another program wants this. It puts the file into OneDrive",
+                (Crossing::OutOfCloud, true) => "another program wants this. It takes the file out of OneDrive, also for others",
             };
             add(ask(Rule::MovesFile, why));
         }
@@ -282,7 +286,7 @@ pub fn judge(f: &Facts) -> Verdict {
     // Last, so that a rule about the step itself gives its own reason first.
     let here = Spot::of(window);
     let away = leaves(f.step, f.screen);
-    if f.guest && acts && !brings && (away || !f.trusted.contains(&here)) {
+    if f.guest && acts && !brings && !matches!(f.step, Step::MoveFile { .. }) && (away || !f.trusted.contains(&here)) {
         let once = if away { "" } else { ". One yes counts for this window" };
         add(ask(Rule::ForAProgram, &format!("another program wants this, and not you yourself{once}")));
     }

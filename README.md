@@ -131,7 +131,7 @@ flowchart LR
 - **Pages can't give her orders.** After she has read a page, a mail or a document, or looked at a picture, she asks before she acts anywhere else, unless you named that program or site yourself.
 - **Rules only add questions.** The rules are plain code and are read before every step the AI plans. A rule can add a question and never take one away.
 - **No stop, no work.** If the stop program is gone, the app does nothing at all.
-- **Tested where it counts.** More than 180 tests of the thinking part, and 23 on real windows, most of them with real keys, on GitHub's Windows machine. In one of them the AI lies about being done, and it is found out. In another, 2,000 made-up tasks run on a pretend PC that breaks at random, and "done" is only allowed when it is true.
+- **Tested where it counts.** Almost 200 tests of the thinking part, and 23 on real windows, most of them with real keys, on GitHub's Windows machine. In one of them the AI lies about being done, and it is found out. In another, 2,000 made-up tasks run on a pretend PC that breaks at random, and "done" is only allowed when it is true.
 
 ## What she can't do yet
 

@@ -2,7 +2,6 @@
 //! `talk-it-done-desktop mcp`: Claude Code starts this and talks to it, one line of JSON at a time. It looks at nothing and
 //! presses nothing by itself. It only carries wishes to the app that runs, and answers back.
 use crate::guest::{DOOR, OFF};
-use crate::win::now_ms;
 use crate::win::pipe::{self, Came, Lines, Pipe};
 use line_core::guest::{answer, Back, Line, Talk, Todo, Wish};
 use serde_json::Value;
@@ -25,13 +24,12 @@ pub fn run() {
         }
     });
     let talk = Talk { version: env!("CARGO_PKG_VERSION"), ..Default::default() };
-    Mcp { lines, talk, who: format!("{}-{}", std::process::id(), now_ms()), waiting: VecDeque::new(), app: None }.run()
+    Mcp { lines, talk, waiting: VecDeque::new(), app: None }.run()
 }
 
 struct Mcp {
     lines: Receiver<String>,
     talk: Talk,
-    who: String,
     /// Calls that came while another one was at work. They go one after the other: there is one mouse.
     waiting: VecDeque<(Value, Wish)>,
     /// The visit that goes on.
@@ -84,7 +82,7 @@ impl Mcp {
                 Err((_, why)) => return bad(&format!("Nothing was done: {why}")),
             }
         }
-        let l = Line { v: 1, who: self.who.clone(), name: self.talk.name.clone(), wish };
+        let l = Line { v: 1, name: self.talk.name.clone(), wish };
         if let Some((pipe, _)) = &self.app {
             pipe.write(&(serde_json::to_string(&l).unwrap_or_default() + "\n"));
         }

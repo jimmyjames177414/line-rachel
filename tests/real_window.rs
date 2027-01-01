@@ -1059,7 +1059,11 @@ fn l_claude_code_goes_through_the_same_rules() {
     let (said, bad) = c.got();
     println!("after Esc: {said}");
     assert!(bad && !diary().contains("yes R"), "{said}\n{}", diary());
-    assert!(p.pressed().is_empty());
+    assert!(p.pressed().is_empty() && said.contains("Step 1"), "{said}");
+    // It can't ask again at once: first he gets his talk key back.
+    let (said, bad) = c.call("look", json!({}));
+    assert!(bad && said.contains("has just said no, or stopped you"), "{said}");
+    nap(10_500);
 
     // A window that is behind comes to the front. That changes nothing, so it isn't asked.
     let mut other = Command::new(env!("CARGO_BIN_EXE_practice")).arg("").spawn().unwrap();
@@ -1084,8 +1088,23 @@ fn l_claude_code_goes_through_the_same_rules() {
     println!("brought: {}", said.lines().next().unwrap_or_default());
     assert!(!bad && eyes::front() == p.h, "{said}\nin front: {}", eyes::title_of(eyes::front()));
 
-    // It goes away in the middle of a question. Then the question goes away, too.
+    // A question stays until somebody answers it or it is called off, and the next one may come right after that.
     let asked = || diary().matches("asked R21").count();
+    for _ in 0..8 {
+        let (said, bad) = c.call("look", json!({}));
+        assert!(!bad, "{said}");
+        let before = asked();
+        c.wants("act", press_bold(&said));
+        wait_for("the question", 20, || asked() > before);
+        nap(1000);
+        assert!(diary().lines().last().is_some_and(|l| l.contains("asked R21")), "{}", diary());
+        writeln!(c.p.stdin.as_ref().unwrap(), "{}", json!({"jsonrpc": "2.0", "method": "notifications/cancelled", "params": {"requestId": c.n}})).unwrap();
+        wait_for("the end of the question", 10, || diary().lines().last().is_some_and(|l| l.contains("end stopped")));
+    }
+
+    // It goes away in the middle of a question. Then the question goes away, too.
+    let (said, bad) = c.call("look", json!({}));
+    assert!(!bad, "{said}");
     let before = asked();
     c.wants("act", press_bold(&said));
     wait_for("the question", 20, || asked() > before);

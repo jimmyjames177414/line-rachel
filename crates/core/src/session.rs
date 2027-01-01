@@ -5,10 +5,11 @@ use crate::commands::{self, Command};
 use crate::deeds::{Deed, Setting, Stand, Typed};
 use crate::gate::{judge, leaves, others_text, warning, Facts, Rule, Spot, Verdict};
 use crate::prompt;
-use crate::proof::{earlier, settle, upper, Check, Outcome, Reading};
+use crate::proof::{earlier, on_screen, settle, upper, Check, Outcome, Reading, HIDDEN};
 use crate::reply::{self, Hint, Reply};
 use crate::screen::{host_of, may_be_seen, place, Item, Listed, Place, Screen, Window};
 use crate::step::Step;
+use crate::words::plain;
 use crate::world::{folder_of, last_part, Answer, Crossing, Mood, Moved, Picture, Said, Slip, Viewer, World};
 
 const MOST_ROUNDS: usize = 20;
@@ -80,6 +81,10 @@ struct Trail {
     brought: bool,
     /// The steps come from another program and not from the AI of this app.
     guest: bool,
+    /// When that program wanted something last.
+    wished: u64,
+    /// So many of its last steps are done, and so many there were. None once it knows how they went.
+    steps: Option<(usize, usize)>,
 }
 impl Trail {
     /// The AI gets to read this. When somebody else may have written it, the rules have to know.
@@ -114,9 +119,9 @@ impl Trail {
 
 enum Did {
     Ok,
-    /// Nothing was done. Tell the model, with the newest list.
+    /// This step was not done. Why: for the model, with the newest list.
     Tell(String),
-    /// It went wrong on the way, so something may have happened.
+    /// It went wrong on the way, so something may have happened. Why.
     Half(String),
     End(Ending),
 }
@@ -385,7 +390,7 @@ impl Session {
             Err(Slip::Changed) => return Back::No("it was changed at the last moment".into()),
             Ok(()) | Err(Slip::Failed(_)) => {}
         }
-        let after = read_for_a_while(w, &check);
+        let after = read_for_a_while(w, &check, false);
         if w.stopped() {
             return Back::End(stopped(w));
         }
@@ -494,7 +499,8 @@ impl Session {
 
     /// Another program works here, such as Claude Code. It stands where the AI stands otherwise: it gets the same lists, and
     /// what it wants goes through the same rules and one more. `same`: it is the one that was here before.
-    pub fn visit(&mut self, w: &mut dyn World, same: bool) -> Ending {
+    /// Also gives back what became of its last steps, when the visit ended before it could be told.
+    pub fn visit(&mut self, w: &mut dyn World, same: bool) -> (Ending, String) {
         let (spots, at) = std::mem::take(&mut self.allowed);
         let trusted = if same && w.now().saturating_sub(at) < YES_MS { spots } else { vec![] };
         let mut trail = Trail { guest: true, trusted, ..Default::default() };
@@ -502,10 +508,15 @@ impl Session {
         self.keep(&trail);
         // When he stopped it or said no, an older yes is over, too.
         if !matches!(end, Ending::Stopped | Ending::SaidNo) {
-            self.allowed = (trail.trusted, w.now());
+            self.allowed = (trail.trusted, trail.wished);
         }
         w.note("end", &name(&end));
-        end
+        let so_far = match trail.steps {
+            Some((done, all)) if done < all => format!("{}Step {} {}. ", were_done(done), done + 1, if end == Ending::Stopped { "may be half done" } else { "was not done" }),
+            Some((done, _)) => were_done(done),
+            None => String::new(),
+        };
+        (end, so_far)
     }
 
     /// `first`: what stands before the first list.
@@ -547,6 +558,7 @@ impl Session {
                 trail.reads(&screen);
                 prompt::screen(&screen)
             };
+            trail.steps = None;
             let answer = match ask(w, prompt::SYSTEM, talk, format!("{say_first}\n{shown}"), picture.take()) {
                 // It went away, or it wanted nothing more for a while.
                 Ok(a) if guest && a.is_empty() => {
@@ -556,6 +568,7 @@ impl Session {
                 Ok(a) => a,
                 Err(e) => return e,
             };
+            trail.wished = w.now();
             let reply = match reply::read(&answer) {
                 Ok(r) => r,
                 Err(e) => {
@@ -663,11 +676,13 @@ impl Session {
                 }
                 Reply::Finished => last = true,
                 Reply::Steps { check: c, steps, last: l } => {
-                    // Another program may only look at first and say later what would prove it.
-                    let open_check = check.as_ref().is_none_or(|(old, _)| guest && matches!(old, Check::CannotTell { .. }));
-                    match (open_check, c) {
+                    // For another program a new check is a new job, and how things are now is what it begins with.
+                    let new = |old: &Check| guest && c.as_ref().is_some_and(|c| c != old && !matches!(c, Check::CannotTell { .. }));
+                    match (check.as_ref().is_none_or(|(old, _)| new(old)), c) {
                         (true, Some(c)) => {
-                            let before = w.begin(&c);
+                            (acted, told_not_yet) = (false, false);
+                            known.clear();
+                            let before = reading(w, &c, guest, true);
                             w.note("check", &serde_json::to_value(&c).ok().and_then(|v| v["kind"].as_str().map(String::from)).unwrap_or_default());
                             check = Some((c, before));
                             known.push(here.clone());
@@ -688,12 +703,13 @@ impl Session {
                         return broke(w, "I was going in circles");
                     }
                     say_first = "Those steps were done. This is the window now.".into();
-                    for step in &steps {
+                    for (k, step) in steps.iter().enumerate() {
+                        trail.steps = Some((k, steps.len()));
                         // A window that came up since then may already look like that. Then it proves nothing.
                         if step.acts() && !known.contains(&here) {
                             known.push(here.clone());
                             if let Some((c, before)) = check.take() {
-                                let now = if c.on_the_screen() { w.read(&c) } else { before.clone() };
+                                let now = if c.on_the_screen() { reading(w, &c, guest, false) } else { before.clone() };
                                 check = Some((c, earlier(before, now)));
                             }
                         }
@@ -701,18 +717,19 @@ impl Session {
                             Did::Ok => acted |= step.acts(),
                             Did::Half(t) => {
                                 acted |= step.acts();
-                                say_first = t;
+                                say_first = format!("{}Step {} failed: {t}. Look at the window before you try again.", were_done(k), k + 1);
                                 last = false;
                                 break;
                             }
                             Did::Tell(t) => {
-                                say_first = t;
+                                say_first = format!("{}Step {} was not done: {t}.", were_done(k), k + 1);
                                 last = false;
                                 break;
                             }
                             Did::End(e) => return e,
                         }
                         last = l;
+                        trail.steps = Some((k + 1, steps.len()));
                     }
                 }
             }
@@ -726,7 +743,7 @@ impl Session {
                     say_first = "Nothing was done yet. Give steps with a check, or an answer.".into();
                     continue;
                 };
-                let after = read_for_a_while(w, c);
+                let after = read_for_a_while(w, c, guest);
                 if w.stopped() {
                     return stopped(w);
                 }
@@ -828,8 +845,8 @@ impl Session {
                 let apps = w.apps();
                 match commands::pick(name, &apps) {
                     Ok(a) => Step::OpenApp { name: a.to_string() },
-                    Err(many) if many.is_empty() => return Did::Tell(format!("There is no program called {name} in the Start menu.")),
-                    Err(many) => return Did::Tell(format!("Several programs fit: {}. Name one exactly.", many.iter().take(6).copied().collect::<Vec<_>>().join(", "))),
+                    Err(many) if many.is_empty() => return Did::Tell(format!("there is no program called {name} in the Start menu")),
+                    Err(many) => return Did::Tell(format!("several programs fit: {}. Name one exactly", many.iter().take(6).copied().collect::<Vec<_>>().join(", "))),
                 }
             }
             Step::Bring { window } => match numbered(open, *window) {
@@ -837,11 +854,11 @@ impl Session {
                     other = Some(&o.window);
                     step.clone()
                 }
-                None => return Did::Tell(format!("There is no window number {window} on your list. Ask for the list first.")),
+                None => return Did::Tell(format!("there is no window number {window} on your list. Ask for the list first")),
             },
             Step::MoveFile { from, to } => match w.find_file(from, to) {
                 Ok(m) => file.insert(m).step(),
-                Err(e) => return Did::Tell(format!("Nothing was moved: {}.", prompt::clean(&e, 400))),
+                Err(e) => return Did::Tell(prompt::clean(&e, 400)),
             },
             s => s.clone(),
         };
@@ -858,15 +875,15 @@ impl Session {
                 Err(e) => return Did::End(broke(w, &format!("I can't read the window in front: {e}"))),
             };
             if !away && now.window.id != planned.window.id {
-                return Did::Tell("Another window came to the front, so nothing was pressed. This is the window now.".into());
+                return Did::Tell("another window came to the front. This is the window now".into());
             }
             // The number belongs to the list the model saw. The control must still be that one.
             let item = match step.target() {
                 None => None,
                 Some(n) => match planned.item(n) {
-                    None => return Did::Tell(format!("There is no number {n}. Nothing was pressed.")),
+                    None => return Did::Tell(format!("there is no number {n} on the list")),
                     Some(old) => match now.items.iter().find(|i| same(i, old)) {
-                        None => return Did::Tell(format!("Number {n} changed or went away before it was used, so nothing was pressed. This is the window now.")),
+                        None => return Did::Tell(format!("number {n} changed or went away before it was used. This is the window now")),
                         Some(i) => Some(i.clone()),
                     },
                 },
@@ -877,7 +894,7 @@ impl Session {
             match judge(&trail.facts(&step, &now)) {
                 Verdict::Refuse { rule: Rule::NotThere | Rule::BadAddress | Rule::UnknownKeys, why } => {
                     w.note("refused", "soft");
-                    return Did::Tell(format!("That step was not done: {why}."));
+                    return Did::Tell(why);
                 }
                 Verdict::Ask { rule, .. } if asked == Some((rule, what.clone(), now.focus().map(|i| i.key.clone()))) => {}
                 Verdict::Go => {}
@@ -899,7 +916,7 @@ impl Session {
                 refused => {
                     return match self.pass(w, refused, &what, at) {
                         Some(e) => Did::End(e),
-                        None => Did::Tell("That step was not done.".into()),
+                        None => Did::Tell("a rule is against it".into()),
                     }
                 }
             }
@@ -939,10 +956,10 @@ impl Session {
             return match r {
                 Ok(()) => Did::Ok,
                 Err(Slip::Stopped) => Did::End(stopped(w)),
-                Err(Slip::Changed) if other.is_some() => Did::Tell("That window is gone. Ask for the list again.".into()),
-                Err(Slip::Changed) if file.is_some() => Did::Tell("The file or the folder changed at the last moment, so nothing was moved.".into()),
-                Err(Slip::Changed) => Did::Tell("The control changed at the last moment, so nothing was pressed. This is the window now.".into()),
-                Err(Slip::Failed(e)) => Did::Half(format!("That step failed: {e}. Look at the window before you try again.")),
+                Err(Slip::Changed) if other.is_some() => Did::Tell("that window is gone. Ask for the list again".into()),
+                Err(Slip::Changed) if file.is_some() => Did::Tell("the file or the folder changed at the last moment".into()),
+                Err(Slip::Changed) => Did::Tell("the control changed at the last moment. This is the window now".into()),
+                Err(Slip::Failed(e)) => Did::Half(e),
             };
         }
     }
@@ -1172,20 +1189,61 @@ fn kind(s: &Step) -> &'static str {
     }
 }
 
-fn read_for_a_while(w: &mut dyn Viewer, c: &Check) -> Reading {
-    let mut r = w.read(c);
+/// "Steps 1 to 3 were done. "
+fn were_done(k: usize) -> String {
+    match k {
+        0 => String::new(),
+        1 => "Step 1 was done. ".into(),
+        _ => format!("Steps 1 to {k} were done. "),
+    }
+}
+
+/// Reads a check. Another program hears no more through it than it gets to see. Otherwise it could guess what is hidden from it,
+/// letter by letter, and the answers would say when it is right.
+fn reading(w: &mut dyn Viewer, c: &Check, guest: bool, first: bool) -> Reading {
+    if !guest {
+        return if first { w.begin(c) } else { w.read(c) };
+    }
+    let mut c = c.clone();
+    if let Some(t) = c.words_mut() {
+        match prompt::can_show(t) {
+            Some(all) => *t = all,
+            None => return Reading::Unknown("a part of those words is hidden from you".into()),
+        }
+    }
+    match &c {
+        Check::TextShown { .. } | Check::FieldHolds { .. } | Check::SwitchIs { .. } | Check::PageIs { .. } | Check::InFront { .. } => match w.look() {
+            Err(e) => Reading::Unknown(e),
+            Ok(s) if place(&s.window) == Place::Secret => Reading::Unknown(HIDDEN.into()),
+            Ok(s) => on_screen(&c, &prompt::as_shown(s)),
+        },
+        Check::WindowOpen { title, open } => {
+            let is = w.windows().iter().filter(|o| place(&o.window) != Place::Secret).any(|o| plain(&prompt::shown(&o.window.title)).contains(&plain(title)));
+            if is == *open {
+                Reading::Yes
+            } else {
+                Reading::No
+            }
+        }
+        c if first => w.begin(c),
+        c => w.read(c),
+    }
+}
+
+fn read_for_a_while(w: &mut dyn Viewer, c: &Check, guest: bool) -> Reading {
+    let mut r = reading(w, c, guest, false);
     for _ in 1..PROOF_TRIES {
         if r == Reading::Yes || matches!(c, Check::CannotTell { .. }) || w.stopped() {
             break;
         }
         w.wait(PROOF_WAIT_MS);
-        r = w.read(c);
+        r = reading(w, c, guest, false);
     }
     r
 }
 
 fn finish(w: &mut dyn Viewer, c: &Check, before: &Reading, acted: bool) -> Ending {
-    let after = read_for_a_while(w, c);
+    let after = read_for_a_while(w, c, false);
     if w.stopped() {
         return stopped(w);
     }

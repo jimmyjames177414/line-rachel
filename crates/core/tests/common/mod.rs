@@ -76,7 +76,7 @@ pub struct Pc {
     pub at_it: u32,
     /// He takes the mouse while she does her next step.
     pub takes_over: bool,
-    /// Between `my_turn` and `let_go`: only then his hands stop her.
+    /// From a `my_turn` without a wait to `let_go`: only then his hands stop her.
     pub hers: bool,
     /// Runs before every look.
     pub on_look: Option<Hook>,
@@ -295,6 +295,7 @@ impl Hands for Pc {
 }
 impl Model for Pc {
     fn ask(&mut self, _system: &str, talk: &[Said]) -> Result<String, String> {
+        assert!(!self.hers, "while the AI thinks his hands are his own");
         self.sent.push(talk.iter().map(|s| s.text.clone()).collect::<Vec<_>>().join("\n---\n"));
         self.pictures.push(talk.iter().filter(|s| s.picture.is_some()).count());
         self.now += 2000;
@@ -316,6 +317,7 @@ impl Human for Pc {
         self.hushed += 1;
     }
     fn may_i(&mut self, what: &str, why: &str, at: Option<(i32, i32, i32, i32)>) -> Answer {
+        assert!(!self.hers, "while he is asked his hands are his own");
         self.asked.push(what.into());
         self.why.push(why.into());
         self.rings.push(at);
@@ -332,8 +334,8 @@ impl Human for Pc {
         }
     }
     fn my_turn(&mut self) -> bool {
-        self.hers = true;
         let waits = self.at_it > 0;
+        self.hers = !waits;
         self.at_it = self.at_it.saturating_sub(1);
         if self.takes_over && !waits {
             self.stop_at = Some(self.now);
