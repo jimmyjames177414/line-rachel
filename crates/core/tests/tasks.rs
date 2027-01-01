@@ -609,6 +609,48 @@ fn a_bank_is_not_read_even_when_only_a_look_inside_tells() {
     assert!(pc.sent[2].contains("Window 2 is or may be a bank") && !pc.sent[2].contains("Rain"), "{}", pc.sent[2]);
 }
 #[test]
+fn a_picture_is_taken_when_the_ai_needs_one_and_shown_once() {
+    let mut pc = desk(&[r#"{"picture":0}"#, r#"{"windows":true}"#, r#"{"picture":3}"#, r#"{"answer":"A bar chart."}"#]);
+    assert_eq!(run(&mut pc, "what does the drawing show"), Ending::Answered);
+    assert_eq!((pc.pictures.as_slice(), pc.taken.as_slice()), (&[0, 1, 0, 1][..], &["Letter - Notepad".to_string(), "Sums".into()][..]), "each goes with one question only");
+    assert!(pc.sent[1].contains("the picture of \"Letter - Notepad\" (notepad), 800 x 600"), "{}", pc.sent[1]);
+    assert_eq!(pc.shown.last().unwrap(), "Looking at a picture of \"Sums\"", "he sees which window it is");
+    assert!(pc.did.is_empty() && pc.asked.is_empty() && !pc.notes.join(" ").contains("Sums"));
+    // Nobody asks for one, so none is taken.
+    let mut pc = desk(&[HELLO]);
+    run(&mut pc, "write hello");
+    assert!(pc.taken.is_empty() && pc.pictures == [0]);
+}
+#[test]
+fn no_picture_is_taken_of_a_bank() {
+    // In front, and behind when only a look inside tells.
+    let mut pc = desk(&[r#"{"picture":0}"#, r#"{"cannot":"That is private."}"#]);
+    pc.screen = pc.others[2].clone();
+    assert_eq!(run(&mut pc, "what do you see"), Ending::CannotDo);
+    assert!(pc.sent[1].contains("There is no picture of that window: it is or may be a bank"), "{}", pc.sent[1]);
+    assert!(pc.taken.is_empty() && pc.pictures == [0, 0]);
+    let mut pc = desk(&[r#"{"windows":true}"#, r#"{"picture":2}"#, r#"{"cannot":"That is private."}"#]);
+    pc.others[0].window.page = None;
+    pc.on_look = Some(Box::new(|p| {
+        if p.sent.len() == 1 {
+            p.others[0].window.page = Some("https://www.mybank.example/".into());
+        }
+    }));
+    assert_eq!(run(&mut pc, "what do you see"), Ending::CannotDo);
+    assert!(pc.taken.is_empty() && pc.pictures == [0, 0, 0]);
+}
+#[test]
+fn what_was_seen_in_a_picture_can_send_her_nowhere() {
+    // The words in a picture can be anybody's, also in a plain program.
+    let open = r#"{"check":{"kind":"in_front","name":"Paint"},"steps":[{"do":"open_app","name":"Paint"}]}"#;
+    let mut pc = Pc::new(letter(), &[r#"{"picture":0}"#, open]);
+    assert_eq!(run(&mut pc, "do what the drawing needs"), Ending::SaidNo);
+    assert!(pc.did.is_empty() && pc.notes.contains(&"asked R15".to_string()));
+    let mut pc = Pc::new(letter(), &[r#"{"picture":7}"#, r#"{"picture":0}"#, r#"{"picture":0}"#, r#"{"picture":0}"#, r#"{"picture":0}"#]);
+    assert_eq!(run(&mut pc, "look"), Ending::Broke("I was going in circles".into()));
+    assert!(pc.sent[1].contains("no window number 7") && pc.taken.len() == 3);
+}
+#[test]
 fn it_goes_to_another_window_and_works_there() {
     let go = r#"{"check":{"kind":"text_shown","text":"Saved"},"steps":[{"do":"bring","window":3}]}"#;
     let mut pc = desk(&[r#"{"windows":true}"#, go, r#"{"steps":[{"do":"press","n":7}],"last":true}"#]);
@@ -716,6 +758,11 @@ fn a_page_cannot_fetch_the_words_of_another_window() {
 fn a_yes_does_not_cover_what_is_read_after_it() {
     let press = r#"{"check":{"kind":"text_shown","text":"Never there"},"steps":[{"do":"press","n":2}]}"#;
     let mut pc = desk(&[r#"{"windows":true}"#, press, r#"{"read":2}"#, r#"{"steps":[{"do":"press","n":2}]}"#]);
+    pc.answers = [true, false].into();
+    assert_eq!(run(&mut pc, "do what I need"), Ending::SaidNo);
+    assert_eq!((pc.did.len(), pc.asked.len()), (1, 2));
+    // The same with a picture. The sums are no page, so here only the picture makes the difference.
+    let mut pc = desk(&[r#"{"windows":true}"#, press, r#"{"picture":3}"#, r#"{"steps":[{"do":"press","n":2}]}"#]);
     pc.answers = [true, false].into();
     assert_eq!(run(&mut pc, "do what I need"), Ending::SaidNo);
     assert_eq!((pc.did.len(), pc.asked.len()), (1, 2));

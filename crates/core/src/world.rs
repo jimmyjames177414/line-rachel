@@ -76,6 +76,8 @@ pub trait Eyes {
     fn windows(&mut self) -> Vec<Listed>;
     /// The text in one of them, which may lie behind others. From afar it can only be read: no hand takes what this gives.
     fn peek(&mut self, window: &Window) -> Result<Screen, String>;
+    /// A picture of the window that was just read like this, with what is private in it painted over.
+    fn picture(&mut self, of: &Screen) -> Result<Picture, String>;
     /// Called once, before the first step: it notes how things are.
     fn begin(&mut self, check: &Check) -> Reading;
     /// Called after the last step.
@@ -111,10 +113,29 @@ pub trait Model {
     fn ask(&mut self, system: &str, talk: &[Said]) -> Result<String, String>;
 }
 
+/// One window, as it looks. It is kept in memory only, for one question to the AI.
+#[derive(Clone, PartialEq, Eq)]
+pub struct Picture {
+    pub jpeg: Vec<u8>,
+    /// Width and height.
+    pub size: (u32, u32),
+}
+impl std::fmt::Debug for Picture {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        write!(f, "a picture, {} x {}", self.size.0, self.size.1)
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Said {
     pub model: bool,
     pub text: String,
+    pub picture: Option<Picture>,
+}
+impl Said {
+    pub fn new(model: bool, text: impl Into<String>) -> Self {
+        Said { model, text: text.into(), picture: None }
+    }
 }
 
 /// A yes that came from a key. Only `Consent::from_a_key` makes one, and nothing that hears or reads calls it:

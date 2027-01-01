@@ -206,6 +206,9 @@ impl Eyes for Pc {
         self.now += 900;
         self.behind.clone().filter(|s| s.window.id == w.id).ok_or("it is gone".into())
     }
+    fn picture(&mut self, _: &Screen) -> Result<Picture, String> {
+        Err("this film has none".into())
+    }
     fn begin(&mut self, c: &Check) -> Reading {
         if let Check::FileMoved { from, to } = c {
             self.moving = self.find_file(from, to).ok();

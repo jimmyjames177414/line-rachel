@@ -363,12 +363,16 @@ fn model(answers: Vec<&'static str>) -> (u16, std::thread::JoinHandle<Vec<String
     (port, t)
 }
 fn whole(name: &str, task: &str, answers: Vec<&'static str>) -> (String, Vec<String>, Vec<String>, String) {
+    whole_with(name, task, answers, true)
+}
+fn whole_with(name: &str, task: &str, answers: Vec<&'static str>, pictures: bool) -> (String, Vec<String>, Vec<String>, String) {
     let p = Practice::open(name);
     let home = std::env::temp_dir().join(format!("talk-it-done-desktop-home-{name}"));
     let _ = std::fs::remove_dir_all(&home);
     std::fs::create_dir_all(&home).unwrap();
     let (port, t) = model(answers);
-    std::fs::write(home.join("settings.json"), serde_json::json!({"speak": false, "model": {"kind": "openai", "name": "test", "url": format!("http://127.0.0.1:{port}/v1")}}).to_string()).unwrap();
+    let model = serde_json::json!({"kind": "openai", "name": "test", "url": format!("http://127.0.0.1:{port}/v1")});
+    std::fs::write(home.join("settings.json"), serde_json::json!({"speak": false, "pictures": pictures, "model": model}).to_string()).unwrap();
     let out = Command::new(env!("CARGO_BIN_EXE_talk-it-done-desktop")).args(["do", task]).env("TALK_IT_DONE_HOME", &home).output().unwrap();
     let said = String::from_utf8_lossy(&out.stdout).to_string() + &String::from_utf8_lossy(&out.stderr);
     println!("{name}: {said}");
@@ -610,6 +614,84 @@ fn i6_the_windows_behind_the_one_in_front() {
     let _ = front.kill();
     let _ = front.wait();
 }
+/// A picture holds the window it is asked for, also when another one lies on top of it, and never what is private in it.
+#[test]
+fn i9_a_picture_of_one_window_without_what_is_private() {
+    if !real() {
+        return;
+    }
+    let p = Practice::open("picture");
+    let _ = unsafe { SetWindowTextW(p.h, wide("Sums").ptr()) };
+    p.rename(112, "my secret word");
+    let r = Reader::default();
+    let this = eyes::look(&r).unwrap();
+    let id = this.window.id;
+    // How many dark points there are in a control, and how many there could be.
+    let dark = |name: &str| {
+        let (s, a) = (r.run(8000, move |d| d.shot(id)).unwrap().unwrap(), find(&this, name).area);
+        let all: Vec<[u8; 3]> = (a.1..a.1 + a.3).flat_map(|y| (a.0..a.0 + a.2).map(move |x| (x, y))).filter_map(|(x, y)| s.dot(x, y)).collect();
+        (all.iter().filter(|d| d.iter().all(|c| *c < 90)).count(), all.len())
+    };
+    let all_black = |(n, of): (usize, usize)| n == of && of > 1000;
+    assert!(all_black(dark("Password")), "{:?}", dark("Password"));
+    let empty = dark("Letter").0;
+    assert!(empty * 50 < dark("Letter").1, "an empty field is light: {:?}", dark("Letter"));
+
+    // Another window with a lot of text right on top of it. The picture is still of the one below.
+    let mut front = Command::new(env!("CARGO_BIN_EXE_practice")).arg("").spawn().unwrap();
+    let top = || unsafe { FindWindowW(wide("TalkItDonePractice").ptr(), wide("Practice").ptr()) }.unwrap_or_default();
+    wait_for("the second window to cover the first", 10, || {
+        if !top().is_invalid() && eyes::front() != top() {
+            tap(VK_MENU);
+            let _ = unsafe { SetForegroundWindow(top()) };
+        }
+        !top().is_invalid() && eyes::front() == top()
+    });
+    let words = "MMMMMMMM ".repeat(200);
+    unsafe { SendMessageW(GetDlgItem(Some(top()), 110).unwrap(), WM_SETTEXT, None, Some(LPARAM(wide(&words).ptr().0 as isize))) };
+    nap(300);
+    let covered = dark("Letter").0;
+    p.rename(110, &words);
+    nap(300);
+    let full = dark("Letter").0;
+    println!("dark points in the field: {empty} empty, {covered} while the other one is full, {full} when it is full itself");
+    assert!(covered <= empty + 20 && full > empty + 1000);
+    // A card number in it, and the whole field is gone.
+    p.rename(110, "It is 4111 1111 1111 1111.");
+    nap(300);
+    assert!(all_black(dark("Letter")), "{:?}", dark("Letter"));
+    // Far down in a long text. It counts when he scrolls there, and the beginning of the text says nothing about it.
+    let long = format!("{}4111 1111 1111 1111", "A line like any other.\r\n".repeat(1500));
+    p.rename(113, &long);
+    nap(300);
+    let light = dark("Notes");
+    unsafe { SendMessageW(p.part(113), WM_VSCROLL, Some(WPARAM(SB_BOTTOM.0 as usize)), None) };
+    nap(300);
+    println!("a long text at its beginning: {light:?} dark, at its end: {:?}", dark("Notes"));
+    assert!(!all_black(light) && all_black(dark("Notes")));
+    let small = eyes::picture(&r, &this).unwrap();
+    println!("{small:?}, {} bytes", small.jpeg.len());
+    assert!(small.jpeg.starts_with(&[0xff, 0xd8, 0xff]) && small.size.0 > 500);
+    let _ = front.kill();
+    let _ = front.wait();
+
+    drop(p);
+    assert!(eyes::picture(&r, &this).is_err(), "a window that is gone");
+}
+/// The app itself: the picture goes to the AI with the question after it, and only when the settings allow it.
+#[test]
+fn i91_the_ai_gets_a_picture_when_it_asks_for_one() {
+    if !real() {
+        return;
+    }
+    for allowed in [true, false] {
+        let (said, asked, pressed, diary) = whole_with("looks", "what does this window look like?", vec![r#"{"picture":0}"#, r#"{"answer":"A form with seven buttons."}"#], allowed);
+        assert!(said.contains("Answered") && pressed.is_empty(), "{said}");
+        assert!(!asked[0].contains("data:image"));
+        assert_eq!((asked[1].contains("data:image/jpeg;base64,/9j/"), asked[1].contains("switched pictures off")), (allowed, !allowed));
+        assert_eq!(diary.contains(" picture"), allowed, "{diary}");
+    }
+}
 /// "Is a window called ... open?" is about his windows. The panel is there during every task and must not be the answer.
 #[test]
 fn i8_the_panel_is_no_answer() {
@@ -635,7 +717,7 @@ fn i7_a_page_behind_another_window() {
     let dir = std::env::temp_dir().join(format!("talk-it-done-desktop-behind-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let page = dir.join("page.html");
-    std::fs::write(&page, "<title>Weather page</title><h1>Tomorrow</h1><p>Rain from three in the afternoon.</p><button>Reload</button>").unwrap();
+    std::fs::write(&page, "<title>Weather page</title><body style='background:#1e90ff'><h1>Tomorrow</h1><p>Rain from three in the afternoon.</p><button>Reload</button>").unwrap();
     let edge = PathBuf::from(std::env::var("ProgramFiles(x86)").unwrap()).join("Microsoft\\Edge\\Application\\msedge.exe");
     let mut child = Command::new(edge)
         .arg(format!("--app=file:///{}", page.display().to_string().replace('\\', "/")))
@@ -669,7 +751,12 @@ fn i7_a_page_behind_another_window() {
         let at = Instant::now();
         let s = eyes::read(&h.reader, &it.window).map(|s| line_core::prompt::text(&s));
         println!("read in {} ms: {s:?}", at.elapsed().as_millis());
-        seen.push((it, s));
+        // The colour of the page near its lower right corner.
+        let at = Instant::now();
+        let (id, place) = (it.window.id, eyes::area(the_page()));
+        let blue = h.reader.run(8000, move |d| d.shot(id)).and_then(|x| x).map(|s| s.dot(place.0 + place.2 - 60, place.1 + place.3 - 60));
+        println!("picture in {} ms: {blue:?}", at.elapsed().as_millis());
+        seen.push((it, s, blue));
     }
     let came = h.bring(&seen[1].0.window);
     let mut front = String::new();
@@ -683,10 +770,14 @@ fn i7_a_page_behind_another_window() {
     let _ = child.kill();
     let _ = child.wait();
     let rain = "Rain from three in the afternoon.";
-    let (it, text) = &seen[0];
+    let (it, text, blue) = &seen[0];
     assert!(it.stands == Stands::InView && it.window.page.as_deref().is_some_and(|p| p.starts_with("file://")), "{it:?}");
     assert!(text.as_ref().is_ok_and(|t| t.contains(rain)), "{text:?}");
-    let (it, text) = &seen[1];
+    let is_blue = |d: &Option<[u8; 3]>| d.is_some_and(|d| d == [0x1e, 0x90, 0xff]);
+    assert!(blue.as_ref().is_ok_and(is_blue), "{blue:?}");
+    let (it, text, blue) = &seen[1];
+    // Covered all over, a browser may draw nothing. Then there is no picture, and never a wrong one.
+    assert!(blue.as_ref().map_or(true, is_blue), "{blue:?}");
     assert_eq!(it.stands, Stands::Behind);
     // Either all of it or a clear no. Never a page without its text, as if nothing stood there.
     assert!(text.as_ref().map_or_else(|e| e.contains("Bring it to the front"), |t| t.contains(rain)), "{text:?}");

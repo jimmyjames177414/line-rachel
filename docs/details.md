@@ -33,6 +33,18 @@ What was only read can't be pressed. For that the window comes to the front firs
 
 `talk-it-done-desktop windows` in a terminal prints the list, the way the AI gets it. `talk-it-done-desktop look` does the same for the window in front.
 
+## Pictures
+
+The AI works with names and texts. When they can't answer you, it can ask for a picture of a window: what a photo or a chart shows, a colour, how something looks, or a program that Windows can't name anything in. You don't ask for it, and you aren't asked each time. The panel says "Looking at a picture of" and the title.
+
+- **One window, never the screen.** The window draws itself for the picture. What lies over it or beside it isn't in it.
+- **The window is read first.** If it is or may be a bank, a payment page or a password manager, no picture is taken. A name in the title is enough for that. Right before and right after the picture, the app looks through the whole window for what is private. If the two don't agree, or there is too much to look through, the picture is thrown away.
+- **Painted black:** password fields, texts that look like a password, a key or a card number, and in a browser the tab of a bank. Only where Windows tells that it is there: a number inside a photo stays, and so does one that a page cuts into pieces. Where a long text can't be read whole, the whole field is black.
+- **Once.** It goes to the AI with one question. The app keeps it in memory until then, and doesn't write it to the disk. What the service does with it is up to the service you chose.
+- **It can't give orders.** After a picture she asks before she acts anywhere else, as after reading a page. And she can't press what is only in a picture.
+
+`"pictures": false` in the settings turns it off. With a model that only reads, it doesn't work.
+
 ## Show me
 
 Sentences that begin with "show me how", "show me where", "where is", "where do I", "how do I" or "point to" only point.
@@ -58,4 +70,6 @@ A yes-or-no question ends with "Hold F9 for yes. Tap it for no." A screen reader
 
 ## What is written down
 
-`%APPDATA%\Talk It Done Desktop\diary.log` holds one line per event: the time, the kind of step, the number of the rule, the place on the screen she pointed at. It never holds what you said, typed or saw.
+`%APPDATA%\Talk It Done Desktop\diary.log` holds one line per event: the time, the kind of step, the number of the rule, the place on the screen she pointed at. For a picture it only says that there was one. It never holds what you said, typed or saw.
+
+Codex keeps a log of its own, and some versions write every question into it, word for word, in the folder `.codex`. Up to version 0.4.0 of this app, what the AI was asked ended up there, too: your words and the names and texts of the window. Now Codex gets a folder of its own for that, which is deleted when Codex closes, or when the app starts the next time. If Codex doesn't accept that folder, it isn't used.

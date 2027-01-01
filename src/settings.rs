@@ -11,6 +11,8 @@ pub struct Settings {
     pub model: Model,
     /// Says its answers aloud.
     pub speak: bool,
+    /// She may take a picture of a window and show it to the AI when a task needs one. Never of a bank or a password manager.
+    pub pictures: bool,
     /// Rachel sits in the line. Off: only the line.
     pub rachel: bool,
     /// Where the voice pack is. Empty: the folder "voice" beside the app.
@@ -31,7 +33,7 @@ pub struct Model {
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { talk_key: "F9".into(), model: Model::default(), speak: true, rachel: true, voice: String::new() }
+        Settings { talk_key: "F9".into(), model: Model::default(), speak: true, pictures: true, rachel: true, voice: String::new() }
     }
 }
 impl Default for Model {
