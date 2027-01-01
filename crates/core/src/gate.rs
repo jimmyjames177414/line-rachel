@@ -49,6 +49,8 @@ pub enum Rule {
     LooksSecret = 19,
     /// It moves a file of his.
     MovesFile = 20,
+    /// A program such as Claude Code wants it, and not he himself.
+    ForAProgram = 21,
 }
 
 impl Rule {
@@ -98,6 +100,8 @@ pub struct Facts<'a> {
     pub moves: &'a [Crossing],
     /// Everything he said himself in this task.
     pub said: &'a str,
+    /// The steps come from another program, such as Claude Code. Who asked that one for what, nobody here can know.
+    pub guest: bool,
 }
 
 /// Shortcuts that change nothing outside the document, or that can be undone at once.
@@ -278,6 +282,10 @@ pub fn judge(f: &Facts) -> Verdict {
     // Last, so that a rule about the step itself gives its own reason first.
     let here = Spot::of(window);
     let away = leaves(f.step, f.screen);
+    if f.guest && acts && !brings && (away || !f.trusted.contains(&here)) {
+        let once = if away { "" } else { ". One yes counts for this window" };
+        add(ask(Rule::ForAProgram, &format!("another program wants this, and not you yourself{once}")));
+    }
     if acts && !brings && f.read_in.iter().any(|s| away || *s != here) && (away || !f.trusted.contains(&here)) && !his_own_words(f) {
         add(ask(Rule::AfterReading, "I read a page, a message or a picture before this, and it could have misled me"));
     }
@@ -288,7 +296,7 @@ pub fn judge(f: &Facts) -> Verdict {
 /// he sees.
 pub fn warning(i: &Item, screen: &Screen) -> Option<String> {
     let step = Step::Press { n: i.n };
-    match judge(&Facts { step: &step, screen, place: Place::Plain, read_in: &[], trusted: &[], moves: &[], said: "" }) {
+    match judge(&Facts { step: &step, screen, place: Place::Plain, read_in: &[], trusted: &[], moves: &[], said: "", guest: false }) {
         Verdict::Ask { rule: Rule::NoName, why } => Some(format!("Careful: {why}.")),
         Verdict::Ask { why, .. } => Some(format!("Careful: this is \"{}\", and {why}.", crate::prompt::clean(&i.name, 60))),
         _ => None,
@@ -560,7 +568,7 @@ mod tests {
         Screen { window: Window { id: 1, title: "Letter".into(), app: "notepad".into(), ..Default::default() }, items, cut: false }
     }
     fn go(step: Step, s: &Screen, place: Place) -> Verdict {
-        judge(&Facts { step: &step, screen: s, place, read_in: &[], trusted: &[], moves: &[], said: "" })
+        judge(&Facts { step: &step, screen: s, place, read_in: &[], trusted: &[], moves: &[], said: "", guest: false })
     }
     fn rule(v: &Verdict) -> &'static str {
         match v {
@@ -676,7 +684,7 @@ mod tests {
     #[test]
     fn after_reading_a_page_other_windows_ask() {
         let s = screen(vec![item(1, Role::Button, "Bold"), item(2, Role::Field, "Name")]);
-        let j = |step: Step, from: &[Spot], ok: &[Spot], said: &str| rule(&judge(&Facts { step: &step, screen: &s, place: Place::Plain, read_in: from, trusted: ok, moves: &[], said }));
+        let j = |step: Step, from: &[Spot], ok: &[Spot], said: &str| rule(&judge(&Facts { step: &step, screen: &s, place: Place::Plain, read_in: from, trusted: ok, moves: &[], said, guest: false }));
         let press = || Step::Press { n: 1 };
         let (here, page) = ([spot(1, "")], [spot(2, "news.example")]);
         assert_eq!(j(press(), &here, &[], ""), "go");
@@ -702,7 +710,7 @@ mod tests {
         let s = screen(vec![]);
         let step = Step::MoveFile { from: "Downloads\\a.pdf".into(), to: "Documents".into() };
         let j = |yes: bool, read_in: &[Spot], place| {
-            rule(&judge(&Facts { step: &step, screen: &s, place, read_in, trusted: &[spot(1, "")], moves: if yes { &[Crossing::No] } else { &[] }, said: "move a.pdf to documents" }))
+            rule(&judge(&Facts { step: &step, screen: &s, place, read_in, trusted: &[spot(1, "")], moves: if yes { &[Crossing::No] } else { &[] }, said: "move a.pdf to documents", guest: false }))
         };
         assert_eq!(j(false, &[], Place::Plain), "ask R20");
         assert_eq!(j(true, &[], Place::Plain), "go", "once per task");
@@ -715,7 +723,7 @@ mod tests {
         bar.focused = true;
         let mut s = screen(vec![bar, item(2, Role::Field, "Your name")]);
         s.window = Window { app: "chrome".into(), page: Some("https://news.example/a".into()), ..s.window };
-        let j = |s: &Screen, step: Step| rule(&judge(&Facts { step: &step, screen: s, place: Place::Web, read_in: &[spot(1, "news.example")], trusted: &[], moves: &[], said: "" }));
+        let j = |s: &Screen, step: Step| rule(&judge(&Facts { step: &step, screen: s, place: Place::Web, read_in: &[spot(1, "news.example")], trusted: &[], moves: &[], said: "", guest: false }));
         let write = |n| Step::Type { n, text: "x".into(), replace: true };
         assert_eq!(j(&s, write(2)), "go");
         assert_eq!(j(&s, write(1)), "ask R15", "the address bar goes anywhere");

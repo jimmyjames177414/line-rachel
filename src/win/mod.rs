@@ -11,6 +11,7 @@ pub mod keys;
 pub mod mic;
 pub mod net;
 pub mod paint;
+pub mod pipe;
 pub mod secret;
 pub mod shot;
 pub mod sound;

@@ -7,6 +7,7 @@
 //! talk-it-done-desktop say "<words>" [file]  her voice: writes a WAV file, and prints what the app itself hears in it
 //! talk-it-done-desktop hand [picture]  says if there is a raised hand in a picture; without one it watches the camera for 15 seconds
 //! talk-it-done-desktop from-echo       reads one request from the input and hands it to the app that runs (see docs/details.md)
+//! talk-it-done-desktop mcp             Claude Code starts this to use the PC through the app that runs (see docs/details.md)
 //! talk-it-done-desktop key <service>   reads a key from the input and keeps it in Windows' Credential Manager
 //! talk-it-done-desktop check           says what is ready and what is missing
 #![cfg_attr(windows, windows_subsystem = "windows")]
@@ -20,7 +21,7 @@ fn main() {
 fn main() -> std::process::ExitCode {
     use line_core::screen::{place, Place};
     use std::process::ExitCode;
-    use talk_it_done_desktop::{app, lookout, models::Brain, settings::Settings, win};
+    use talk_it_done_desktop::{app, lookout, mcp, models::Brain, settings::Settings, win};
     use windows::Win32::System::Console::{AttachConsole, ATTACH_PARENT_PROCESS};
     use windows::Win32::UI::HiDpi::{SetProcessDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2};
     use windows::Win32::UI::WindowsAndMessaging::{MessageBoxW, MB_ICONWARNING, MB_OK};
@@ -80,6 +81,10 @@ fn main() -> std::process::ExitCode {
                 ExitCode::from(2)
             }
         }
+        Some("mcp") => {
+            mcp::run();
+            ExitCode::SUCCESS
+        }
         Some("key") if matches!(word.as_str(), "anthropic" | "openai") => {
             println!("Paste the key and press Enter. An empty line removes it.");
             let mut k = String::new();
@@ -107,7 +112,7 @@ fn main() -> std::process::ExitCode {
             .join("\n")
         })),
         Some("say") => say(voice(&word, args.get(2))),
-        Some(_) => say(Err("I know: do, look, windows, hear, say, hand, from-echo, key, check".into())),
+        Some(_) => say(Err("I know: do, look, windows, hear, say, hand, from-echo, mcp, key, check".into())),
     }
 }
 

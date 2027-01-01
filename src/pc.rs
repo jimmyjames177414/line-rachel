@@ -1,7 +1,8 @@
 //! touches: files
 //! The real PC, in the shape the thinking part expects. Everything here hands on to the files in `win`.
 use crate::files::{self, local_path};
-use crate::models::Brain;
+use crate::guest::Guest;
+use crate::models::{base64, Brain};
 use crate::settings::Settings;
 use crate::win::door::Reply;
 use crate::win::eyes::{self, Reader};
@@ -40,8 +41,15 @@ const SHORT_MS: u64 = 300;
 pub static ASKING: AtomicBool = AtomicBool::new(false);
 /// The AI is thinking, or it is about to. Nothing is said meanwhile, so `app` lets a tone be heard now and then.
 pub static THINKING: AtomicBool = AtomicBool::new(false);
-/// The task came from another room. Then the answers are heard there, and here only the panel shows them.
+/// The task is for somebody else: another room, or another program. Then the answers go there, and here only the panel shows
+/// them.
 pub static FAR: AtomicBool = AtomicBool::new(false);
+
+/// Whom a task is for, when it isn't for him at the PC.
+pub enum For {
+    Echo(Reply),
+    Program(Guest),
+}
 
 type Stamp = Option<(u64, std::time::SystemTime)>;
 
@@ -58,8 +66,8 @@ pub struct Pc {
     apps: Vec<(String, String)>,
     file: Option<(PathBuf, Stamp)>,
     moved: Option<Moved>,
-    /// Where the answers go when the task came from another room, and the last one.
-    far: Option<Reply>,
+    /// Where the answers go, and the last one.
+    far: Option<For>,
     said: String,
 }
 
@@ -83,12 +91,13 @@ impl Pc {
             said: String::new(),
         }
     }
-    /// From here on this is for somebody in another room, or for him at the PC again.
-    pub fn answer_to(&mut self, far: Option<Reply>) {
+    /// From here on this is for somebody else, or for him at the PC again. Gives back whom it was for.
+    pub fn answer_to(&mut self, far: Option<For>) -> Option<For> {
         FAR.store(far.is_some(), SeqCst);
-        (self.far, self.said) = (far, String::new());
+        self.said.clear();
+        std::mem::replace(&mut self.far, far)
     }
-    /// The last thing she said to another room.
+    /// The last thing she said to somebody else.
     pub fn said(&self) -> &str {
         &self.said
     }
@@ -300,6 +309,10 @@ impl Pc {
 
 impl Model for Pc {
     fn ask(&mut self, system: &str, talk: &[Said]) -> Result<String, String> {
+        if let (Some(For::Program(g)), Some(last)) = (&mut self.far, talk.last()) {
+            let (line, picture) = (&self.line, last.picture.as_ref().map(|p| base64(&p.jpeg)));
+            return g.ask(&last.text, picture, &self.stops, || line.show(Mood::Resting, "", ""));
+        }
         let s = self.stops.clone();
         self.brain.ask(system, talk, &move || s.stopped())
     }
@@ -307,13 +320,20 @@ impl Model for Pc {
 
 impl Human for Pc {
     fn show(&mut self, mood: Mood, words: &str) {
-        let hint = match mood {
-            Mood::Thinking | Mood::Pointing(..) if self.far.is_some() => "From the Echo. Esc stops it",
-            Mood::Thinking | Mood::Pointing(..) => "Esc stops it",
-            _ => "",
+        let (at_work, mut whole) = (matches!(mood, Mood::Thinking | Mood::Pointing(..)), words.to_string());
+        let hint = match &self.far {
+            _ if !at_work => String::new(),
+            None => "Esc stops it".into(),
+            Some(For::Echo(_)) => "From the Echo. Esc stops it".into(),
+            Some(For::Program(g)) => {
+                if words.is_empty() {
+                    whole.clone_from(&g.why);
+                }
+                format!("{} does this. Esc stops it", g.name)
+            }
         };
         THINKING.store(mood == Mood::Thinking, SeqCst);
-        self.line.show(mood, words, hint);
+        self.line.show(mood, &whole, &hint);
     }
     fn say(&mut self, words: &str) {
         if self.far.is_some() {
@@ -329,11 +349,17 @@ impl Human for Pc {
         ASKING.store(true, SeqCst);
         let (words, hint) = (format!("{what}?\n{}", first_up(why)), format!("Hold {} until the bar is full: yes.   Tap it: no.   Esc: stop.", self.key));
         let mut turn = Turn::new(self.far.is_some(), now_ms());
-        if let Some(to) = &self.far {
+        if let Some(far) = &self.far {
             let asks = format!("{} {}.", question(what), first_up(why));
-            to.send(State::Asks, &asks);
-            self.line.ask(Mood::NeedsYou, &format!("From the Echo: {words}"), &format!("Press {} when you are here.   Esc: stop.", self.key), at);
-            self.here(&format!("Somebody asks from the Echo. {asks} Press {} when you are here.", self.key));
+            let (from, somebody) = match far {
+                For::Echo(to) => {
+                    to.send(State::Asks, &asks);
+                    ("From the Echo".to_string(), "Somebody asks from the Echo".to_string())
+                }
+                For::Program(g) => (g.name.clone(), format!("{} asks", g.name)),
+            };
+            self.line.ask(Mood::NeedsYou, &format!("{from}: {words}"), &format!("Press {} when you are here.   Esc: stop.", self.key), at);
+            self.here(&format!("{somebody}. {asks} Press {} when you are here.", self.key));
         } else {
             self.line.ask(Mood::NeedsYou, &words, &hint, at);
             self.here(&aloud(what, why, &self.key));

@@ -20,6 +20,9 @@ pub struct Settings {
     /// Takes requests that somebody said to an Echo and Talk It Done handed over. Whatever needs a yes still waits for a finger
     /// on the talk key.
     pub from_echo: bool,
+    /// Claude Code, and other programs that speak MCP, may look at his windows and work in them. Before it acts in a window he is
+    /// asked.
+    pub claude_code: bool,
     /// She stops when he takes the mouse or the keys while she points, presses or types.
     pub let_go: bool,
     /// Says its answers aloud.
@@ -53,6 +56,7 @@ impl Default for Settings {
             camera: String::new(),
             no_call: vec![],
             from_echo: false,
+            claude_code: false,
             let_go: true,
             speak: true,
             pictures: true,

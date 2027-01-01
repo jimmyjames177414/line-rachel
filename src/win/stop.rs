@@ -109,6 +109,10 @@ impl Stops {
         self.armed.raise();
         !self.esc.up()
     }
+    /// The same task goes on after a pause in which Esc wasn't ours.
+    pub fn rearm(&self) {
+        self.armed.raise();
+    }
     pub fn disarm(&self) {
         self.armed.lower();
     }

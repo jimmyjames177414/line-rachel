@@ -13,6 +13,10 @@ use crate::world::{folder_of, last_part, Answer, Crossing, Mood, Moved, Picture,
 
 const MOST_ROUNDS: usize = 20;
 const MOST_BAD_REPLIES: usize = 3;
+/// What another program does here in one go, such as Claude Code. It looks and thinks by itself, so it may take its time.
+const MOST_VISIT: usize = 1000;
+/// So long his yes for a window counts after that program did something there.
+const YES_MS: u64 = 600_000;
 /// How long he sees the line around a button before it is pressed.
 const POINT_MS: u32 = 350;
 const PROOF_TRIES: usize = 10;
@@ -50,6 +54,8 @@ pub struct Session {
     /// What comes now was said in another room. The question that is open on the other side waits there for its own answer.
     far: bool,
     other: Option<Open>,
+    /// Where another program may act by his yes, and when it was here last.
+    allowed: (Vec<Spot>, u64),
 }
 
 struct Open {
@@ -72,6 +78,8 @@ struct Trail {
     deeds: Vec<Deed>,
     /// It brought a window to the front.
     brought: bool,
+    /// The steps come from another program and not from the AI of this app.
+    guest: bool,
 }
 impl Trail {
     /// The AI gets to read this. When somebody else may have written it, the rules have to know.
@@ -90,14 +98,17 @@ impl Trail {
     /// It read in another window, or went there. If somebody else's words are behind it, they may have sent it there. Then what
     /// it takes from this window is no safer than those words, and an older yes didn't know of it.
     fn goes_to(&mut self, w: &Window) {
-        self.trusted.clear();
+        // Of another program he knows from the start that anything may be behind it.
+        if !self.guest {
+            self.trusted.clear();
+        }
         let there = Spot::of(w);
         if !self.read_in.is_empty() && !self.read_in.contains(&there) {
             self.read_in.push(there);
         }
     }
     fn facts<'a>(&'a self, step: &'a Step, screen: &'a Screen) -> Facts<'a> {
-        Facts { step, screen, place: place(&screen.window), read_in: &self.read_in, trusted: &self.trusted, moves: &self.moves, said: &self.said }
+        Facts { step, screen, place: place(&screen.window), read_in: &self.read_in, trusted: &self.trusted, moves: &self.moves, said: &self.said, guest: self.guest }
     }
 }
 
@@ -462,22 +473,47 @@ impl Session {
         trail.said += &format!(" {said}");
         // He was asked something else in between, so that yes is over.
         trail.moves.clear();
-        let end = self.rounds(w, said, &mut talk, &mut trail);
-        // However it ended: what was done was done, and "undo that" is about this task now.
-        if trail.deeds.is_empty() && trail.brought {
-            // Otherwise "undo that" would take back something from the task before.
-            trail.deeds.push(Deed::Final("bringing that window to the front".into()));
-        }
-        if !trail.deeds.is_empty() {
-            self.last = trail.deeds.clone();
-        }
+        let first = format!("The person says: {}", prompt::clean(said, 1000));
+        let end = self.rounds(w, said, first, &mut talk, &mut trail);
+        self.keep(&trail);
         if end == Ending::Asked {
             self.open = Some(Open { at: w.now(), talk, trail, guide: false });
         }
         end
     }
 
-    fn rounds(&self, w: &mut dyn World, said: &str, talk: &mut Vec<Said>, trail: &mut Trail) -> Ending {
+    /// However it ended: what was done was done, and "undo that" is about this task now.
+    fn keep(&mut self, t: &Trail) {
+        if !t.deeds.is_empty() {
+            self.last = t.deeds.clone();
+        } else if t.brought {
+            // Otherwise "undo that" would take back something from the task before.
+            self.last = vec![Deed::Final("bringing that window to the front".into())];
+        }
+    }
+
+    /// Another program works here, such as Claude Code. It stands where the AI stands otherwise: it gets the same lists, and
+    /// what it wants goes through the same rules and one more. `same`: it is the one that was here before.
+    pub fn visit(&mut self, w: &mut dyn World, same: bool) -> Ending {
+        let (spots, at) = std::mem::take(&mut self.allowed);
+        let trusted = if same && w.now().saturating_sub(at) < YES_MS { spots } else { vec![] };
+        let mut trail = Trail { guest: true, trusted, ..Default::default() };
+        let end = self.rounds(w, "", "This is the window in front.".into(), &mut vec![], &mut trail);
+        self.keep(&trail);
+        // When he stopped it or said no, an older yes is over, too.
+        if !matches!(end, Ending::Stopped | Ending::SaidNo) {
+            self.allowed = (trail.trusted, w.now());
+        }
+        w.note("end", &name(&end));
+        end
+    }
+
+    /// `first`: what stands before the first list.
+    fn rounds(&self, w: &mut dyn World, said: &str, first: String, talk: &mut Vec<Said>, trail: &mut Trail) -> Ending {
+        let guest = trail.guest;
+        // The AI of this app is given up on at some point. Another program is told, and decides for itself.
+        let (most, most_bad) = if guest { (MOST_VISIT, usize::MAX) } else { (MOST_ROUNDS, MOST_BAD_REPLIES) };
+        let circles = |seen: &mut Vec<String>, mark: String| !guest && circles(seen, mark);
         // Where the check was already read before anything was done there.
         let mut known: Vec<Spot> = vec![];
         let mut check: Option<(Check, Reading)> = None;
@@ -489,11 +525,11 @@ impl Session {
         let mut open: Vec<Listed> = vec![];
         // What the panel says while the AI thinks.
         let mut doing = said.to_string();
-        let mut say_first = format!("The person says: {}", prompt::clean(said, 1000));
+        let mut say_first = first;
         // It goes with the next question only.
         let mut picture: Option<Picture> = None;
 
-        for _ in 0..MOST_ROUNDS {
+        for _ in 0..most {
             if w.stopped() {
                 return stopped(w);
             }
@@ -512,6 +548,11 @@ impl Session {
                 prompt::screen(&screen)
             };
             let answer = match ask(w, prompt::SYSTEM, talk, format!("{say_first}\n{shown}"), picture.take()) {
+                // It went away, or it wanted nothing more for a while.
+                Ok(a) if guest && a.is_empty() => {
+                    w.show(Mood::Resting, "");
+                    return Ending::Answered;
+                }
                 Ok(a) => a,
                 Err(e) => return e,
             };
@@ -520,7 +561,7 @@ impl Session {
                 Err(e) => {
                     bad += 1;
                     w.note("bad-reply", &bad.to_string());
-                    if bad >= MOST_BAD_REPLIES {
+                    if bad >= most_bad {
                         return broke(w, "the AI kept giving answers I can't use");
                     }
                     say_first = format!("Your answer was not used: {e}.");
@@ -545,13 +586,17 @@ impl Session {
                 Reply::Circle { ns, say } => {
                     let Some(items) = ns.iter().map(|n| screen.item(*n)).collect::<Option<Vec<_>>>() else {
                         bad += 1;
-                        if bad >= MOST_BAD_REPLIES {
+                        if bad >= most_bad {
                             return broke(w, "the AI kept giving answers I can't use");
                         }
                         say_first = "One of those numbers isn't on the list. Use the numbers of the newest list.".into();
                         continue;
                     };
                     return circle(w, &screen, &items, &say);
+                }
+                Reply::Look => {
+                    say_first = "This is the window in front.".into();
+                    continue;
                 }
                 Reply::Windows => {
                     doing = "Looking at the open windows".into();
@@ -618,23 +663,25 @@ impl Session {
                 }
                 Reply::Finished => last = true,
                 Reply::Steps { check: c, steps, last: l } => {
-                    match (&check, c) {
-                        (None, Some(c)) => {
+                    // Another program may only look at first and say later what would prove it.
+                    let open_check = check.as_ref().is_none_or(|(old, _)| guest && matches!(old, Check::CannotTell { .. }));
+                    match (open_check, c) {
+                        (true, Some(c)) => {
                             let before = w.begin(&c);
                             w.note("check", &serde_json::to_value(&c).ok().and_then(|v| v["kind"].as_str().map(String::from)).unwrap_or_default());
                             check = Some((c, before));
                             known.push(here.clone());
                         }
-                        (None, None) => {
+                        (true, None) => {
                             bad += 1;
-                            if bad >= MOST_BAD_REPLIES {
+                            if bad >= most_bad {
                                 return broke(w, "the AI would not say how to check the result");
                             }
                             say_first = "Nothing was done: give a check with your first steps.".into();
                             continue;
                         }
                         // The first check stays, whatever comes later.
-                        (Some(_), _) => {}
+                        (false, _) => {}
                     }
                     // The same steps on the same screen for the third time: it goes in circles.
                     if circles(&mut seen, format!("{:?}|{}", steps, shown.len())) {
@@ -673,7 +720,7 @@ impl Session {
             if last {
                 let Some((c, before)) = &check else {
                     bad += 1;
-                    if bad >= MOST_BAD_REPLIES {
+                    if bad >= most_bad {
                         return broke(w, "the AI would not say how to check the result");
                     }
                     say_first = "Nothing was done yet. Give steps with a check, or an answer.".into();
@@ -839,7 +886,7 @@ impl Session {
                         return Did::End(e);
                     }
                     // One yes is enough for this window. Going on to the next one is asked again.
-                    if rule == Rule::AfterReading && !leaves(&step, &now) {
+                    if matches!(rule, Rule::AfterReading | Rule::ForAProgram) && !leaves(&step, &now) {
                         trail.trusted.push(Spot::of(&now.window));
                     }
                     if let (Rule::MovesFile, Step::MoveFile { from, to }) = (rule, &step) {

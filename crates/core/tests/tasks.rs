@@ -879,3 +879,91 @@ fn when_he_takes_over_she_lets_go_and_says_so() {
     pc.stop_at = Some(1);
     assert_eq!((run(&mut pc, "write hello"), pc.said.len()), (Ending::Stopped, 0));
 }
+
+// ---- another program in the place of the AI, such as Claude Code
+
+fn act(steps: &str) -> String {
+    format!(r#"{{"check":{{"kind":"cannot_tell","why":"x"}},"steps":[{steps}]}}"#)
+}
+fn visit(s: &mut Session, pc: &mut Pc, same: bool, says: &[&str], answers: &[bool]) -> Ending {
+    pc.model = says.iter().map(|a| Ok(a.to_string())).chain([Ok(String::new())]).collect();
+    pc.answers = answers.iter().copied().collect();
+    s.visit(pc, same)
+}
+const LOOK: &str = r#"{"look":true}"#;
+
+#[test]
+fn another_program_needs_one_yes_for_each_window() {
+    let mut pc = Pc::new(letter(), &[]);
+    pc.others = vec![Screen { window: window(2, "notepad", "List"), items: vec![field(1, "", true), item(2, Role::Button, "Bold")], cut: false }];
+    let mut s = Session::default();
+    let (hello, bring, bold, paint) = (act(r#"{"do":"type","n":1,"text":"hello"}"#), act(r#"{"do":"bring","window":2}"#), act(r#"{"do":"press","n":2}"#), act(r#"{"do":"open_app","name":"Paint"}"#));
+    let end = visit(&mut s, &mut pc, false, &[LOOK, &hello, &hello, r#"{"windows":true}"#, r#"{"read":2}"#, &bring, &bold, &bold, &paint], &[true, true, true]);
+    assert_eq!(end, Ending::Answered);
+    assert_eq!(pc.did, ["type hello", "type hello", "bring List", "press Bold", "press Bold", "open Paint"]);
+    assert_eq!(pc.asked.len(), 3, "{:?}", pc.asked);
+    assert!(pc.why[0].contains("another program wants this") && pc.why[0].contains("counts for this window") && !pc.why[2].contains("counts"));
+    assert!(pc.said.is_empty() && pc.moods.last() == Some(&Mood::Resting), "it went away, and nothing is said about that");
+    assert!(pc.sent[0].starts_with("This is the window in front.\nSCREEN") && !pc.sent[0].contains("The person says"));
+}
+#[test]
+fn a_yes_for_a_window_ends_with_a_no_with_a_stop_and_with_time() {
+    let hello = act(r#"{"do":"type","n":1,"text":"hello"}"#);
+    let save = act(r#"{"do":"press","n":4}"#);
+    let start = || {
+        let (mut pc, mut s) = (Pc::new(letter(), &[]), Session::default());
+        visit(&mut s, &mut pc, false, &[&hello], &[true]);
+        assert_eq!(pc.asked.len(), 1);
+        (pc, s)
+    };
+    let (mut pc, mut s) = start();
+    visit(&mut s, &mut pc, true, &[&hello], &[]);
+    assert_eq!((pc.asked.len(), pc.did.len()), (1, 2), "the same program, a moment later");
+    visit(&mut s, &mut pc, false, &[&hello], &[]);
+    assert_eq!((pc.asked.len(), pc.did.len()), (2, 2), "another one");
+    let (mut pc, mut s) = start();
+    pc.now += 700_000;
+    visit(&mut s, &mut pc, true, &[&hello], &[]);
+    assert_eq!(pc.asked.len(), 2, "too long ago");
+    let (mut pc, mut s) = start();
+    assert_eq!(visit(&mut s, &mut pc, true, &[&save], &[false]), Ending::SaidNo, "what is risky is asked all the same");
+    visit(&mut s, &mut pc, true, &[&hello], &[]);
+    assert_eq!((pc.asked.len(), pc.did.len()), (3, 1), "after a no nothing counts any more");
+    let (mut pc, mut s) = start();
+    pc.stop_at = Some(pc.now);
+    assert_eq!(visit(&mut s, &mut pc, true, &[&hello], &[]), Ending::Stopped);
+    pc.stop_at = None;
+    visit(&mut s, &mut pc, true, &[&hello], &[]);
+    assert_eq!(pc.asked.len(), 2, "nor after a stop");
+}
+#[test]
+fn another_program_may_look_as_often_as_it_likes_and_prove_it_at_the_end() {
+    let mut pc = Pc::new(letter(), &[]);
+    let mut s = Session::default();
+    let windows = r#"{"windows":true}"#;
+    let wrong = act(r#"{"do":"press","n":99}"#);
+    let save = r#"{"check":{"kind":"text_shown","text":"Saved"},"steps":[{"do":"press","n":2}],"last":true}"#;
+    let says: Vec<&str> = [LOOK; 30].into_iter().chain([windows; 5]).chain([wrong.as_str(); 5]).chain(["{}"; 5]).chain([save]).collect();
+    assert_eq!(visit(&mut s, &mut pc, false, &says, &[true]), Ending::Checked(Outcome::Done));
+    assert!(pc.sent.last().unwrap().contains("Your answer was not used"));
+    assert_eq!((pc.did, pc.said[0].contains("I checked")), (vec!["press Save".to_string()], true));
+}
+#[test]
+fn what_another_program_did_can_be_taken_back_by_him() {
+    let mut pc = Pc::new(letter(), &[]);
+    let mut s = Session::default();
+    visit(&mut s, &mut pc, false, &[&act(r#"{"do":"type","n":1,"text":"hello"}"#)], &[true]);
+    assert_eq!(pc.field(0), "hello");
+    assert_eq!((s.run(&mut pc, "undo that"), pc.field(0).as_str()), (Ending::Checked(Outcome::Done), ""));
+}
+#[test]
+fn another_program_gets_no_further_with_a_bank_or_a_password() {
+    let mut bank = letter();
+    bank.window = Window { page: Some("https://www.paypal.com/home".into()), ..window(1, "chrome", "PayPal - Google Chrome") };
+    let mut pc = Pc::new(bank, &[]);
+    let end = visit(&mut Session::default(), &mut pc, false, &[LOOK, &act(r#"{"do":"press","n":2}"#)], &[true]);
+    assert!(matches!(end, Ending::Refused(Rule::SecretPlace)) && pc.did.is_empty() && !pc.sent.iter().any(|t| t.contains("Save")), "{end:?}");
+    let mut pc = Pc::new(letter(), &[]);
+    pc.screen.items[0].password = true;
+    assert!(matches!(visit(&mut Session::default(), &mut pc, false, &[&act(r#"{"do":"type","n":1,"text":"x"}"#)], &[true]), Ending::Refused(Rule::Password)));
+}
