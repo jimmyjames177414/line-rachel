@@ -36,6 +36,11 @@ jobs:
         env:
           TALK_IT_DONE_REAL: '1'
         run: cargo test --features practice -- --test-threads=1 --nocapture
+      - name: Ten everyday tasks with a made-up AI
+        env:
+          TALK_IT_DONE_EVERYDAY_SCRIPTED: '1'
+          TALK_IT_DONE_ENLARGED: '1'
+        run: cargo test --features practice --test everyday -- --test-threads=1 --nocapture
       - name: Beside a screen reader
         env:
           TALK_IT_DONE_REAL: '1'

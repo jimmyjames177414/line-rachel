@@ -273,6 +273,9 @@ impl Desk {
         if ours(h) {
             return Err("my own window is in front".into());
         }
+        if kept_out(h) {
+            return Err(KEPT_OUT.into());
+        }
         let mut w = window_of(h);
         self.known.clear();
         self.window = w.id;
@@ -292,6 +295,9 @@ impl Desk {
 
     fn all_of(&mut self, id: u64, most: (usize, usize)) -> Result<Screen, String> {
         let h = handle(id);
+        if kept_out(h) {
+            return Err(KEPT_OUT.into());
+        }
         let mut w = window_of(h);
         let known = std::mem::take(&mut self.known);
         let items = unsafe { self.collect(h, &mut w, most) };
@@ -320,6 +326,9 @@ impl Desk {
 
     /// The address a browser window shows, without reading the page.
     pub fn page(&self, id: u64) -> Option<String> {
+        if kept_out(handle(id)) {
+            return None;
+        }
         unsafe {
             let ask = self.uia.CreateCacheRequest().ok()?;
             ask.AddProperty(UIA_ValueValuePropertyId).ok()?;
@@ -505,9 +514,33 @@ fn ours(h: HWND) -> bool {
     pid == unsafe { GetCurrentProcessId() }
 }
 
+const KEPT_OUT: &str = "this try is only about other windows";
+/// For a try with a real AI on a PC that somebody uses, so that nothing real gets to it. TALK_IT_DONE_ONLY names the windows
+/// there are then, with ";" between them: a program ("practice"), a program and the whole title of its window
+/// ("practice:Practice"), or the number of a process ("1234"). Without it every window is there. In the app that is given out
+/// there is no such thing.
+#[cfg(feature = "practice")]
+fn kept_out(h: HWND) -> bool {
+    let Some(only) = std::env::var_os("TALK_IT_DONE_ONLY") else { return false };
+    let mut pid = 0;
+    unsafe { GetWindowThreadProcessId(h, Some(&mut pid)) };
+    !allowed(&only.to_string_lossy(), pid, &window_of(h).app, &title_of(h))
+}
+#[cfg(not(feature = "practice"))]
+fn kept_out(_: HWND) -> bool {
+    false
+}
+#[cfg(feature = "practice")]
+fn allowed(only: &str, pid: u32, app: &str, title: &str) -> bool {
+    only.split(';').map(str::trim).filter(|o| !o.is_empty()).any(|o| match o.split_once(':') {
+        Some((a, t)) => a == app && t == title,
+        None => o == app || o.parse() == Ok(pid),
+    })
+}
+
 /// Titles of all windows that can be seen. Not our own: the panel is there during every task and proves nothing.
 pub fn titles() -> Vec<String> {
-    all().into_iter().filter(|h| unsafe { IsWindowVisible(*h) }.as_bool() && !ours(*h)).map(title_of).filter(|t| !t.is_empty()).collect()
+    all().into_iter().filter(|h| unsafe { IsWindowVisible(*h) }.as_bool() && !ours(*h) && !kept_out(*h)).map(title_of).filter(|t| !t.is_empty()).collect()
 }
 
 /// Every window there is, the topmost first.
@@ -571,6 +604,13 @@ pub fn windows(reader: &Reader, off: impl Fn() -> bool) -> Vec<Listed> {
     let mut above = vec![];
     let mut out = vec![];
     for h in all().into_iter().filter(|h| his(*h)) {
+        if kept_out(h) {
+            // Nothing is told about it, but what lies under it is covered all the same.
+            if !unsafe { IsIconic(h) }.as_bool() {
+                above.push(area(h));
+            }
+            continue;
+        }
         let w = window_of(h);
         if w.title.trim().is_empty() {
             continue;
@@ -654,7 +694,7 @@ pub fn look(r: &Reader) -> Result<Screen, String> {
             // Its first answer comes before it has made its list. Whether it is a bank has to be known before anybody reads it.
             Ok(s) if is_browser(&s.window.app) && s.window.page.is_none() && SILENT.swap(s.window.id, SeqCst) != s.window.id => std::thread::sleep(Duration::from_millis(400)),
             Ok(s) => return Ok(s),
-            Err(e) if now_ms() >= until => return Err(e),
+            Err(e) if e == KEPT_OUT || now_ms() >= until => return Err(e),
             Err(_) => std::thread::sleep(Duration::from_millis(120)),
         }
     }
@@ -672,6 +712,19 @@ mod tests {
             assert!(holds_formatting(true, rich), "{rich}");
         }
         assert!(!holds_formatting(false, "") && holds_formatting(false, "RichEdit20W"), "one line in a browser is plain");
+    }
+    #[cfg(feature = "practice")]
+    #[test]
+    fn only_the_windows_that_are_named() {
+        let is = |only, title| allowed(only, 12, "practice", title);
+        for only in ["practice", "other; practice", "practice:Sums: two", "12"] {
+            assert!(is(only, "Sums: two"), "{only}");
+        }
+        for only in ["", ";", "pract", "practice:Sums", "other:Sums: two", "1", ":Sums: two"] {
+            assert!(!is(only, "Sums: two"), "{only}");
+        }
+        // A program that Windows doesn't name has an empty name.
+        assert!(!allowed("practice;;", 0, "", ""));
     }
     #[test]
     fn a_job_that_was_given_up_never_acts() {
