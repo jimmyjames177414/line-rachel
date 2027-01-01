@@ -158,6 +158,22 @@ fn what_came_in_other_words_can_be_shown() {
     // And only where the check hangs on words.
     let mut pc = Pc::new(form(), &[r#"{"check":{"kind":"switch_is","name":"Keep a copy","on":true},"steps":[{"do":"press","n":2}],"last":true}"#, r#"{"shown":90}"#, r#"{"finished":true}"#]);
     assert!(matches!(run(&mut pc, "keep a copy"), Ending::Checked(Outcome::NotDone(_))) && !pc.sent[1].contains("other words"));
+    // A search empties its field. That it was filled before is known, so the results may be shown.
+    let search = r#"{"check":{"kind":"field_holds","name":"","text":"hello"},"steps":[{"do":"type","n":1,"text":"hello"},{"do":"press","n":2}],"last":true}"#;
+    for (limp, done) in [(false, true), (true, false)] {
+        let mut pc = Pc::new(letter(), &[search, r#"{"shown":91}"#, r#"{"finished":true}"#]);
+        pc.limp = limp;
+        pc.on_look = Some(Box::new(|p| {
+            if p.did.len() == 2 && p.screen.item(91).is_none() {
+                p.screen.items.push(item(91, Role::Text, "3 results"));
+            }
+        }));
+        // The field is emptied by the press, before the PC reads the check.
+        pc.on_press = Some(Box::new(|p| p.field(0).clear()));
+        let end = run(&mut pc, "search for hello");
+        assert_eq!(end == Ending::Checked(Outcome::Done), done, "{end:?} {:?}", pc.said);
+        assert_eq!(pc.sent[1].contains("other words"), done);
+    }
     // And not before the PC said no.
     let mut pc = Pc::new(letter(), &[&save.replace(r#","last":true"#, ""), r#"{"shown":90}"#, r#"{"cannot":"No."}"#]);
     assert_eq!(run(&mut pc, "save it"), Ending::CannotDo);

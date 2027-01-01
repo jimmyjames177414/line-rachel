@@ -548,6 +548,8 @@ impl Session {
         let mut check: Option<(Check, Reading)> = None;
         // Checks that were so when a later one took over. They have to be so in the end, too.
         let mut passed: Vec<Check> = vec![];
+        // The text stood in the field before it pressed on. A search or a saved form may empty the field again.
+        let mut held = false;
         let mut acted = false;
         let mut bad = 0;
         let mut told_not_yet = false;
@@ -726,7 +728,7 @@ impl Session {
                 }
                 Reply::Finished => last = true,
                 Reply::Shown(n) => {
-                    let asked = told_not_yet && check.as_ref().is_some_and(|(c, _)| by_words(c));
+                    let asked = told_not_yet && check.as_ref().is_some_and(|(c, _)| by_words(c, held));
                     let new = screen.item(n).filter(|i| asked && i.role != Role::Field).and_then(shows).filter(|t| !trail.old_words.contains(t) && !says_no(t));
                     let Some(shown) = new.map(|text| Check::TextShown { text }).filter(|c| !c.too_weak()) else {
                         bad += 1;
@@ -769,6 +771,7 @@ impl Session {
                                 check = Some(if better {
                                     w.note("check", "later");
                                     passed.push(old);
+                                    held = false;
                                     known = vec![here.clone()];
                                     (c, Reading::No)
                                 } else {
@@ -811,6 +814,9 @@ impl Session {
                         }
                         last = l;
                         trail.steps = Some((k + 1, steps.len()));
+                        if let (Step::Type { .. }, Some((c @ Check::FieldHolds { .. }, _)), true) = (step, &check, k + 1 < steps.len() && !guest) {
+                            held = reading(w, c, guest, false) == Reading::Yes;
+                        }
                     }
                     let all_done = trail.steps == Some((steps.len(), steps.len()));
                     stood = (all_done && should_show(&steps)).then(|| outline(&screen));
@@ -833,7 +839,7 @@ impl Session {
                 if after == Reading::No && !told_not_yet {
                     told_not_yet = true;
                     say_first = format!("Not done yet: the PC looked, and {} is not so. ", c.words());
-                    if !guest && by_words(c) {
+                    if !guest && by_words(c, held) {
                         trail.doubted = trail.pressed.clone();
                         say_first += "Read the list first. If it is done and only came in other words than you expected, give {\"shown\":n}, the number on the list that shows it, and don't do it a second time. ";
                     }
@@ -1184,9 +1190,9 @@ fn shows(i: &Item) -> Option<String> {
     let t = Some(i.name.trim()).filter(|t| !t.is_empty()).or(i.value.as_deref().map(str::trim))?;
     (!i.password && t.chars().any(char::is_alphanumeric)).then(|| t.to_string())
 }
-/// Does this check hang on words that a page may say in another way?
-fn by_words(c: &Check) -> bool {
-    matches!(c, Check::TextShown { .. } | Check::PageIs { .. } | Check::WindowOpen { open: true, .. })
+/// Does this check hang on words that a page may say in another way? `held`: the field did hold them, before it was left.
+fn by_words(c: &Check, held: bool) -> bool {
+    matches!(c, Check::TextShown { .. } | Check::PageIs { .. } | Check::WindowOpen { open: true, .. }) || held && matches!(c, Check::FieldHolds { .. })
 }
 /// A text that speaks of a failure shows no success, whatever the AI makes of it.
 fn says_no(t: &str) -> bool {
