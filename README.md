@@ -72,6 +72,14 @@ With a camera you can talk without touching anything. Raise an open hand, say wh
 
 It is off until you switch it on: click the icon by the clock and choose **Raise a hand to talk (camera)**. Then the camera is on all the time, and so is its light. Each picture is looked at on your PC and forgotten. None is saved, and none is sent to anybody, not even to the AI. [What counts as a raised hand](docs/details.md#raise-a-hand).
 
+### Claude Code can use your PC through her
+
+A coding agent is blind outside its terminal. Switch it on with **Let Claude Code use this PC** in the menu of the icon by the clock, give Claude Code [one line](docs/details.md#from-claude-code), and it can look at your windows, press, type and open programs. "Open the app you just built, fill in the form and tell me what looks wrong."
+
+**It gets no short cut.** The same rules are read before every step. The first time it wants to do something in a window, she asks you, and only your finger on F9 says yes. Banks and password managers stay hidden from it, Esc stops it, and so does taking the mouse.
+
+It is off at first, because what stands in the windows it looks at goes to Claude. Other programs that speak MCP work, too.
+
 ### You can use her without looking
 
 She says every answer, and a yes-or-no question ends with how to answer it. She speaks with a voice of her own, made on your PC, without internet. It is nobody's voice: it was made up from a description. On a PC that is too slow for it, the voice Windows has speaks instead. Soft tones tell the rest: two notes up, she listens; two notes down, she has stopped. The app is tested beside the NVDA screen reader on every change, with her own voice off, so that NVDA can be heard. [All the tones](docs/details.md#without-looking).
@@ -108,7 +116,7 @@ The setup isn't signed yet, so Windows may warn you: **More info**, then **Run a
 flowchart LR
   you(("You")) -- "voice, stays on the PC" --> text["Speech to text"]
   text -- "your words, and a list of<br/>buttons and texts" --> ai["The AI plans<br/>steps and a check"]
-  ai --> rules{"20 rules, before<br/>every step"}
+  ai --> rules{"21 rules, before<br/>every step"}
   rules -- "not sure" --> ask["Hold F9 for yes"]
   rules -- "fine" --> hand["Her line points,<br/>then she presses"]
   ask -- "yes" --> hand
@@ -123,7 +131,7 @@ flowchart LR
 - **Pages can't give her orders.** After she has read a page, a mail or a document, or looked at a picture, she asks before she acts anywhere else, unless you named that program or site yourself.
 - **Rules only add questions.** The rules are plain code and are read before every step the AI plans. A rule can add a question and never take one away.
 - **No stop, no work.** If the stop program is gone, the app does nothing at all.
-- **Tested where it counts.** More than 150 tests of the thinking part, and 22 on real windows, most of them with real keys, on GitHub's Windows machine. In one of them the AI lies about being done, and it is found out. In another, 2,000 made-up tasks run on a pretend PC that breaks at random, and "done" is only allowed when it is true.
+- **Tested where it counts.** Almost 200 tests of the thinking part, and 23 on real windows, most of them with real keys, on GitHub's Windows machine. In one of them the AI lies about being done, and it is found out. In another, 2,000 made-up tasks run on a pretend PC that breaks at random, and "done" is only allowed when it is true.
 
 ## What she can't do yet
 
@@ -154,7 +162,7 @@ Keys are kept in Windows' Credential Manager, not in the settings file.
 
 **Without any AI** she knows: open a program or a well-known site, volume, mute, dark and light mode, the time, and "undo that".
 
-More about [files](docs/details.md#files), [Show me](docs/details.md#show-me), [using her without looking](docs/details.md#without-looking) and [what is written down](docs/details.md#what-is-written-down).
+More about [files](docs/details.md#files), [Show me](docs/details.md#show-me), [Claude Code](docs/details.md#from-claude-code), [using her without looking](docs/details.md#without-looking) and [what is written down](docs/details.md#what-is-written-down).
 
 ## For whoever works on it
 
@@ -162,10 +170,12 @@ More about [files](docs/details.md#files), [Show me](docs/details.md#show-me), [
 | --- | --- |
 | `crates/core` | The thinking part. It can't reach the PC by itself, so its tests run on a pretend one |
 | `crates/core/src/deeds.rs` | What the last task really did, for "undo that". In memory only |
-| `crates/core/src/gate.rs` | The rules, R01 to R20. A number never gets a new meaning. A rule can add a question and never take one away |
+| `crates/core/src/gate.rs` | The rules, R01 to R21. A number never gets a new meaning. A rule can add a question and never take one away |
 | `crates/core/src/proof.rs` | The checks and the three answers |
 | `src/files.rs` | Moving a file |
 | `crates/core/src/echo.rs`, `src/win/door.rs` | Requests from an Echo: what one may look like, and the door they come through |
+| `crates/core/src/guest.rs`, `src/mcp.rs`, `src/guest.rs` | The way in for Claude Code: its tools and its words, the small program it starts, and the app's side of it |
+| `src/win/pipe.rs` | The doors themselves: who can open one, and who is behind it |
 | `src/win` | Everything that calls Windows |
 | `src/bin/talk-it-done-desktop-stop.rs` | The stop program |
 | `scripts/setup.iss` | The setup file. `scripts/try-setup.ps1` tries it on GitHub's machine |

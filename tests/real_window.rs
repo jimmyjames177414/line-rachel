@@ -131,7 +131,7 @@ fn a_reads_the_window_and_the_gate_asks_for_the_trick_buttons() {
     assert!(find(&s, "Password").password && find(&s, "Password").value.is_none());
     assert!(!find(&s, "Off").enabled);
     assert_eq!(find(&s, "Agree").on, Some(false));
-    let asks = |i: &Item| judge(&Facts { step: &Step::Press { n: i.n }, screen: &s, place: place(&s.window), read_in: &[], trusted: &[], moves: &[], said: "" });
+    let asks = |i: &Item| judge(&Facts { step: &Step::Press { n: i.n }, screen: &s, place: place(&s.window), read_in: &[], trusted: &[], moves: &[], said: "", guest: false });
     let nameless = s.items.iter().find(|i| i.role == Role::Button && i.name.is_empty()).expect("the button without a name is on the list");
     for i in [nameless, &find(&s, "Pay $12"), &find(&s, "Löschen")] {
         assert!(matches!(asks(i), Verdict::Ask { .. }), "{i:?}");
@@ -965,4 +965,154 @@ fn k_a_screen_reader_says_the_box_and_our_keys_still_work() {
     nap(1000);
     let _ = reader.kill();
     let _ = reader.wait();
+}
+
+/// A program on the other side of `mcp`, such as Claude Code.
+struct Claude {
+    p: Child,
+    out: BufReader<std::process::ChildStdout>,
+    n: u64,
+}
+impl Claude {
+    fn start(home: &std::path::Path) -> Self {
+        let mut p = Command::new(env!("CARGO_BIN_EXE_talk-it-done-desktop")).arg("mcp").env("TALK_IT_DONE_HOME", home).stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
+        let out = BufReader::new(p.stdout.take().unwrap());
+        let mut c = Claude { p, out, n: 0 };
+        c.send("initialize", serde_json::json!({"protocolVersion": "2025-11-25", "capabilities": {}, "clientInfo": {"name": "claude-code", "version": "1"}}));
+        assert_eq!(c.get()["serverInfo"]["name"], "talk-it-done-desktop");
+        c
+    }
+    fn send(&mut self, method: &str, params: serde_json::Value) {
+        self.n += 1;
+        let l = serde_json::json!({"jsonrpc": "2.0", "id": self.n, "method": method, "params": params});
+        writeln!(self.p.stdin.as_ref().unwrap(), "{l}").unwrap();
+    }
+    fn get(&mut self) -> serde_json::Value {
+        let mut l = String::new();
+        self.out.read_line(&mut l).unwrap();
+        let v: serde_json::Value = serde_json::from_str(&l).unwrap();
+        assert_eq!(v["id"], self.n);
+        v["result"].clone()
+    }
+    fn wants(&mut self, tool: &str, arguments: serde_json::Value) {
+        self.send("tools/call", serde_json::json!({"name": tool, "arguments": arguments}));
+    }
+    /// What came of it, and whether nothing came of it.
+    fn got(&mut self) -> (String, bool) {
+        let v = self.get();
+        (v["content"][0]["text"].as_str().unwrap().into(), v["isError"] == true)
+    }
+    fn call(&mut self, tool: &str, arguments: serde_json::Value) -> (String, bool) {
+        self.wants(tool, arguments);
+        self.got()
+    }
+}
+
+#[test]
+fn l_claude_code_goes_through_the_same_rules() {
+    if !real() {
+        return;
+    }
+    use serde_json::json;
+    beside();
+    let home = std::env::temp_dir().join("talk-it-done-desktop-home-claude");
+    let _ = std::fs::remove_dir_all(&home);
+    std::fs::create_dir_all(&home).unwrap();
+    let start = |on: bool| {
+        std::fs::write(home.join("settings.json"), json!({"speak": false, "claude_code": on}).to_string()).unwrap();
+        let app = Command::new(env!("CARGO_BIN_EXE_talk-it-done-desktop")).env("TALK_IT_DONE_HOME", &home).spawn().unwrap();
+        wait_for("the app to start", 30, || unsafe { FindWindowW(wide("TalkItDoneTray").ptr(), None) }.is_ok());
+        nap(1000);
+        app
+    };
+    let end = |mut app: Child| {
+        let _ = app.kill();
+        let _ = app.wait();
+        wait_for("the app to be gone", 10, || unsafe { FindWindowW(wide("TalkItDoneTray").ptr(), None) }.is_err());
+    };
+    let diary = || std::fs::read_to_string(home.join("diary.log")).unwrap_or_default();
+    let number = |line: &str| line.split(' ').next().unwrap().parse::<u32>().unwrap();
+    let press_bold = |list: &str| json!({"why": "Make it bold", "steps": [{"do": "press", "n": number(list.lines().find(|l| l.contains("\"Bold\"")).unwrap())}]});
+
+    // He hasn't switched it on.
+    let app = start(false);
+    let mut c = Claude::start(&home);
+    let (said, bad) = c.call("look", json!({}));
+    assert!(bad && said.contains("has not let other programs use this PC"), "{said}");
+    end(app);
+
+    let app = start(true);
+    let p = Practice::open("claude");
+    let (said, bad) = c.call("look", json!({}));
+    assert!(!bad && said.contains("Practice") && said.contains("\"Bold\""), "{said}");
+
+    // It can press the talk key like any other program, twice and long enough. That is no yes, and Esc ends it.
+    c.wants("act", press_bold(&said));
+    wait_for("the question", 20, || diary().contains("asked R21"));
+    for _ in 0..2 {
+        send(&[input(VK_F9, false)]);
+        nap(1500);
+        send(&[input(VK_F9, true)]);
+        nap(300);
+    }
+    tap(VK_ESCAPE);
+    let (said, bad) = c.got();
+    println!("after Esc: {said}");
+    assert!(bad && !diary().contains("yes R"), "{said}\n{}", diary());
+    assert!(p.pressed().is_empty() && said.contains("Step 1"), "{said}");
+    // It can't ask again at once: first he gets his talk key back.
+    let (said, bad) = c.call("look", json!({}));
+    assert!(bad && said.contains("has just said no, or stopped you"), "{said}");
+    nap(10_500);
+
+    // A window that is behind comes to the front. That changes nothing, so it isn't asked.
+    let mut other = Command::new(env!("CARGO_BIN_EXE_practice")).arg("").spawn().unwrap();
+    wait_for("another window in front", 10, || {
+        let h = unsafe { FindWindowW(wide("TalkItDonePractice").ptr(), None) }.unwrap_or_default();
+        if h != p.h && !h.is_invalid() {
+            tap(VK_MENU);
+            unsafe {
+                let _ = SetForegroundWindow(h);
+            }
+        }
+        nap(200);
+        eyes::front() == h && h != p.h
+    });
+    let (list, bad) = c.call("windows", json!({}));
+    let behind = list.lines().find(|l| l.contains("practice \"Practice\"") && !l.contains("in front")).unwrap_or_else(|| panic!("{list}"));
+    assert!(!bad);
+    let n = number(behind);
+    let (text, bad) = c.call("read_window", json!({"window": n}));
+    assert!(!bad && text.contains("Practice"), "{text}");
+    let (said, bad) = c.call("act", json!({"why": "Go back to the first window", "steps": [{"do": "bring", "window": n}]}));
+    println!("brought: {}", said.lines().next().unwrap_or_default());
+    assert!(!bad && eyes::front() == p.h, "{said}\nin front: {}", eyes::title_of(eyes::front()));
+
+    // A question stays until somebody answers it or it is called off, and the next one may come right after that.
+    let asked = || diary().matches("asked R21").count();
+    for _ in 0..8 {
+        let (said, bad) = c.call("look", json!({}));
+        assert!(!bad, "{said}");
+        let before = asked();
+        c.wants("act", press_bold(&said));
+        wait_for("the question", 20, || asked() > before);
+        nap(1000);
+        assert!(diary().lines().last().is_some_and(|l| l.contains("asked R21")), "{}", diary());
+        writeln!(c.p.stdin.as_ref().unwrap(), "{}", json!({"jsonrpc": "2.0", "method": "notifications/cancelled", "params": {"requestId": c.n}})).unwrap();
+        wait_for("the end of the question", 10, || diary().lines().last().is_some_and(|l| l.contains("end stopped")));
+    }
+
+    // It goes away in the middle of a question. Then the question goes away, too.
+    let (said, bad) = c.call("look", json!({}));
+    assert!(!bad, "{said}");
+    let before = asked();
+    c.wants("act", press_bold(&said));
+    wait_for("the question", 20, || asked() > before);
+    let _ = c.p.kill();
+    let _ = c.p.wait();
+    wait_for("the end of the visit", 10, || diary().lines().last().is_some_and(|l| l.contains("end stopped")));
+    assert!(p.pressed().is_empty());
+    let _ = other.kill();
+    let _ = other.wait();
+    end(app);
 }

@@ -116,6 +116,39 @@ out   {"id":"...","state":"heard","text":""}
 
 Go by the last line. The exit code only tells whether the line you sent was a good one: 0, or 2 when it couldn't be read, was too old or had come before, or when the app didn't answer.
 
+## From Claude Code
+
+Claude Code can look at your windows and work in them, through this app and by its rules. So can other programs that speak MCP, the language such programs have for their tools.
+
+1. Click the icon by the clock and choose **Let Claude Code use this PC**, or put `"claude_code": true` in the settings and start the app again.
+2. Tell Claude Code once where the app is, in PowerShell:
+
+```
+claude mcp add --scope user talk-it-done "$env:LOCALAPPDATA\Programs\Talk It Done Desktop\talk-it-done-desktop.exe" mcp
+```
+
+When Claude Code runs inside WSL, the path begins with `/mnt/c/Users/`, your Windows name and `/AppData/Local/`. Start Claude Code again after that.
+
+It gets five tools:
+
+| Tool | What it does |
+| --- | --- |
+| `look` | The window in front: a numbered list of its buttons, fields and texts |
+| `windows` | The list of open windows |
+| `read_window` | The text of one of them, where it is |
+| `picture` | A picture of one of them, with what is private [painted black](#pictures) |
+| `act` | Up to four steps: press, type, a shortcut, scroll, open a program or a page, bring a window to the front, move a file |
+
+- **Looking isn't asked, acting is.** Before its first step in a window, or on a site, she asks you. That yes counts there until you say no, stop it, switch it off or lock the PC, or until ten minutes pass without it. Opening a program or a page and moving a file are asked every time, and so is everything a rule asks about anyway, such as Delete, Send or a terminal. Bringing a window to the front changes nothing in it, so that isn't asked.
+- **A yes is a finger on the key,** as always. The first press says that you are there, and then she asks you, and you hold the key. Claude Code can't send a yes, and it can't press the key for you.
+- **It has to say what it is for,** and the panel shows that, with "Claude Code does this. Esc stops it". These are its own words, and nobody checks them. Look at the button in the ring when she asks.
+- **You go first.** The talk key ends what it does, and so do Esc, the mouse and the keys, as [when you take over](#when-you-take-over). Then it is told which steps were done, and to ask you before it goes on. After a no or a stop it has to wait ten seconds. While it only thinks, it is in nobody's way: Esc belongs to the window you work in, and a raised hand or a request from an Echo goes first.
+- **When the PC is locked** it gets nothing, and what still runs is stopped.
+- **What stands in your windows goes to Claude.** Everything `look`, `read_window` and `picture` bring is sent to the service behind Claude Code, as with the code it reads. Banks, payment pages, password managers and password fields are left out, and a check tells it no more than it gets to see, so it can't find them out by guessing. Your mail isn't, when it is open. That is why it is off at first.
+- **Nothing is on the network.** Claude Code starts a small helper, and that one goes through a named pipe that only your own Windows user can open, from this PC. Other programs that run as you could use it, too, while it is on. They see what Claude Code sees, and the same rules hold for them.
+
+"Undo that" takes back what it did last, where that is possible.
+
 ## Without looking
 
 | You hear | It means |

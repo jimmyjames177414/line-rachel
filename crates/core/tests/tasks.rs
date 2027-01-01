@@ -137,7 +137,7 @@ fn another_window_in_front_stops_the_step() {
         }
     }));
     assert_eq!(run(&mut pc, "write hello"), Ending::CannotDo);
-    assert!(pc.did.is_empty() && pc.asked.is_empty() && pc.sent[1].contains("Another window came to the front"));
+    assert!(pc.did.is_empty() && pc.asked.is_empty() && pc.sent[1].contains("another window came to the front"));
 }
 #[test]
 fn stop_ends_it_at_every_moment() {
@@ -723,7 +723,7 @@ fn a_number_without_a_list_or_of_a_gone_window_does_nothing() {
         }
     }));
     assert_eq!(run(&mut pc, "go to the sums"), Ending::CannotDo);
-    assert!(pc.sent[1].contains("no window number 3") && pc.sent[2].contains("no window number 9") && pc.sent[4].contains("That window is gone"), "{}", pc.sent[4]);
+    assert!(pc.sent[1].contains("no window number 3") && pc.sent[2].contains("no window number 9") && pc.sent[4].contains("that window is gone"), "{}", pc.sent[4]);
     assert!(pc.did.is_empty());
 }
 #[test]
@@ -878,4 +878,200 @@ fn when_he_takes_over_she_lets_go_and_says_so() {
     let mut pc = Pc::new(letter(), &[HELLO]);
     pc.stop_at = Some(1);
     assert_eq!((run(&mut pc, "write hello"), pc.said.len()), (Ending::Stopped, 0));
+}
+
+// ---- another program in the place of the AI, such as Claude Code
+
+fn act(steps: &str) -> String {
+    format!(r#"{{"check":{{"kind":"cannot_tell","why":"x"}},"steps":[{steps}]}}"#)
+}
+fn visit(s: &mut Session, pc: &mut Pc, same: bool, says: &[&str], answers: &[bool]) -> Ending {
+    pc.model = says.iter().map(|a| Ok(a.to_string())).chain([Ok(String::new())]).collect();
+    pc.answers = answers.iter().copied().collect();
+    s.visit(pc, same).0
+}
+const LOOK: &str = r#"{"look":true}"#;
+
+#[test]
+fn another_program_needs_one_yes_for_each_window() {
+    let mut pc = Pc::new(letter(), &[]);
+    pc.others = vec![Screen { window: window(2, "notepad", "List"), items: vec![field(1, "", true), item(2, Role::Button, "Bold")], cut: false }];
+    let mut s = Session::default();
+    let (hello, bring, bold, paint) = (act(r#"{"do":"type","n":1,"text":"hello"}"#), act(r#"{"do":"bring","window":2}"#), act(r#"{"do":"press","n":2}"#), act(r#"{"do":"open_app","name":"Paint"}"#));
+    let end = visit(&mut s, &mut pc, false, &[LOOK, &hello, &hello, r#"{"windows":true}"#, r#"{"read":2}"#, &bring, &bold, &bold, &paint], &[true, true, true]);
+    assert_eq!(end, Ending::Answered);
+    assert_eq!(pc.did, ["type hello", "type hello", "bring List", "press Bold", "press Bold", "open Paint"]);
+    assert_eq!(pc.asked.len(), 3, "{:?}", pc.asked);
+    assert!(pc.why[0].contains("another program wants this") && pc.why[0].contains("counts for this window") && !pc.why[2].contains("counts"));
+    assert!(pc.said.is_empty() && pc.moods.last() == Some(&Mood::Resting), "it went away, and nothing is said about that");
+    assert!(pc.sent[0].starts_with("This is the window in front.\nSCREEN") && !pc.sent[0].contains("The person says"));
+}
+#[test]
+fn a_yes_for_a_window_ends_with_a_no_with_a_stop_and_with_time() {
+    let hello = act(r#"{"do":"type","n":1,"text":"hello"}"#);
+    let save = act(r#"{"do":"press","n":4}"#);
+    let start = || {
+        let (mut pc, mut s) = (Pc::new(letter(), &[]), Session::default());
+        visit(&mut s, &mut pc, false, &[&hello], &[true]);
+        assert_eq!(pc.asked.len(), 1);
+        (pc, s)
+    };
+    let (mut pc, mut s) = start();
+    visit(&mut s, &mut pc, true, &[&hello], &[]);
+    assert_eq!((pc.asked.len(), pc.did.len()), (1, 2), "the same program, a moment later");
+    visit(&mut s, &mut pc, false, &[&hello], &[]);
+    assert_eq!((pc.asked.len(), pc.did.len()), (2, 2), "another one");
+    let (mut pc, mut s) = start();
+    pc.now += 590_000;
+    visit(&mut s, &mut pc, true, &[&hello], &[]);
+    assert_eq!(pc.asked.len(), 1);
+    pc.now += 601_000;
+    visit(&mut s, &mut pc, true, &[&hello], &[]);
+    assert_eq!(pc.asked.len(), 2, "too long ago");
+    let (mut pc, mut s) = start();
+    assert_eq!(visit(&mut s, &mut pc, true, &[&save], &[false]), Ending::SaidNo, "what is risky is asked all the same");
+    visit(&mut s, &mut pc, true, &[&hello], &[]);
+    assert_eq!((pc.asked.len(), pc.did.len()), (3, 1), "after a no nothing counts any more");
+    let (mut pc, mut s) = start();
+    pc.stop_at = Some(pc.now);
+    assert_eq!(visit(&mut s, &mut pc, true, &[&hello], &[]), Ending::Stopped);
+    pc.stop_at = None;
+    visit(&mut s, &mut pc, true, &[&hello], &[]);
+    assert_eq!(pc.asked.len(), 2, "nor after a stop");
+}
+#[test]
+fn another_program_may_look_as_often_as_it_likes_and_prove_it_at_the_end() {
+    let mut pc = Pc::new(letter(), &[]);
+    let mut s = Session::default();
+    let windows = r#"{"windows":true}"#;
+    let wrong = act(r#"{"do":"press","n":99}"#);
+    let save = r#"{"check":{"kind":"text_shown","text":"Saved"},"steps":[{"do":"press","n":2}],"last":true}"#;
+    let says: Vec<&str> = [LOOK; 30].into_iter().chain([windows; 5]).chain([wrong.as_str(); 5]).chain(["{}"; 5]).chain([save]).collect();
+    assert_eq!(visit(&mut s, &mut pc, false, &says, &[true]), Ending::Checked(Outcome::Done));
+    assert!(pc.sent.last().unwrap().contains("Your answer was not used"));
+    assert_eq!((pc.did, pc.said[0].contains("I checked")), (vec!["press Save".to_string()], true));
+}
+#[test]
+fn what_another_program_did_can_be_taken_back_by_him() {
+    let mut pc = Pc::new(letter(), &[]);
+    let mut s = Session::default();
+    visit(&mut s, &mut pc, false, &[&act(r#"{"do":"type","n":1,"text":"hello"}"#)], &[true]);
+    assert_eq!(pc.field(0), "hello");
+    assert_eq!((s.run(&mut pc, "undo that"), pc.field(0).as_str()), (Ending::Checked(Outcome::Done), ""));
+}
+#[test]
+fn another_program_gets_no_further_with_a_bank_or_a_password() {
+    let mut bank = letter();
+    bank.window = Window { page: Some("https://www.paypal.com/home".into()), ..window(1, "chrome", "PayPal - Google Chrome") };
+    let mut pc = Pc::new(bank, &[]);
+    let end = visit(&mut Session::default(), &mut pc, false, &[LOOK, &act(r#"{"do":"press","n":2}"#)], &[true]);
+    assert!(matches!(end, Ending::Refused(Rule::SecretPlace)) && pc.did.is_empty() && !pc.sent.iter().any(|t| t.contains("Save")), "{end:?}");
+    let mut pc = Pc::new(letter(), &[]);
+    pc.screen.items[0].password = true;
+    assert!(matches!(visit(&mut Session::default(), &mut pc, false, &[&act(r#"{"do":"type","n":1,"text":"x"}"#)], &[true]), Ending::Refused(Rule::Password)));
+}
+#[test]
+fn what_another_program_may_not_see_it_can_not_guess_either() {
+    let ask = |kind: &str| format!(r#"{{"check":{{{kind}}},"steps":[{{"do":"wait","ms":0}}],"last":true}}"#);
+    let hears = |pc: &mut Pc, kind: &str| {
+        let (a, end) = (ask(kind), Session::default());
+        pc.said.clear();
+        let mut s = end;
+        visit(&mut s, pc, false, &[&a, &a], &[]);
+        pc.said.join(" ") + &pc.sent.last().cloned().unwrap_or_default()
+    };
+    let mut bank = letter();
+    bank.window = Window { page: Some("https://www.paypal.com/home".into()), ..window(1, "chrome", "PayPal - Google Chrome") };
+    bank.items.push(item(20, Role::Text, "Balance 12,34"));
+    let about = |right: &str, wrong: &str, mut pc: Pc| {
+        let a = hears(&mut pc, right);
+        pc.sent.clear();
+        let b = hears(&mut pc, wrong);
+        // His own words may come back, so only what was found out is compared.
+        let found = |t: &str| (t.contains("already so"), t.contains("is not so"), t.contains("could not confirm"));
+        assert_eq!(found(&a), found(&b), "{right}: {a}\n{wrong}: {b}");
+        assert!(!a.contains("already so"), "{a}");
+    };
+    let check = |kind: &str, field: &str, text: &str| format!(r#""kind":"{kind}","{field}":"{text}""#);
+    about(&check("text_shown", "text", "Balance 12,3"), &check("text_shown", "text", "Balance 12,4"), Pc::new(bank.clone(), &[]));
+    about(&check("page_is", "starts", "https://www.paypal.com/ho"), &check("page_is", "starts", "https://www.paypal.com/hi"), Pc::new(bank.clone(), &[]));
+    about(&check("in_front", "name", "PayPal"), &check("in_front", "name", "Notepad"), Pc::new(bank.clone(), &[]));
+    // Behind another window its title isn't on the list.
+    let mut pc = Pc::new(letter(), &[]);
+    pc.others = vec![bank];
+    about(r#""kind":"window_open","title":"PayPal","open":true"#, r#""kind":"window_open","title":"Nothing","open":true"#, pc);
+    // What stands as [hidden] on its list, from the beginning or whole, and what was cut off an address.
+    let key = "sk-proj-4f9aZ81kQp27LmXc93TbVw55";
+    let mut s = letter();
+    s.items.push(item(20, Role::Text, key));
+    s.window.page = Some("https://a.example/x?code=4711".into());
+    about(&check("text_shown", "text", "sk-proj-4f9"), &check("text_shown", "text", "sk-proj-4f8"), Pc::new(s.clone(), &[]));
+    about(&check("text_shown", "text", key), &check("text_shown", "text", "sk-proj-4f9aZ81kQp27LmXc93TbVw56"), Pc::new(s.clone(), &[]));
+    about(&check("page_is", "starts", "https://a.example/x?code=47"), &check("page_is", "starts", "https://a.example/x?code=48"), Pc::new(s.clone(), &[]));
+    // And what it does see it can prove.
+    assert!(hears(&mut Pc::new(s.clone(), &[]), &check("text_shown", "text", "Save")).contains("already so"));
+    assert!(hears(&mut Pc::new(s, &[]), &check("page_is", "starts", "https://a.example/x")).contains("already so"));
+}
+#[test]
+fn it_hears_which_steps_were_done() {
+    let steps = act(r#"{"do":"press","n":2},{"do":"wait","ms":1},{"do":"press","n":9}"#);
+    let mut pc = Pc::new(letter(), &[]);
+    // Save opens a dialog.
+    pc.on_look = Some(Box::new(|pc| {
+        if !pc.did.is_empty() {
+            pc.screen.window.id = 9;
+        }
+    }));
+    visit(&mut Session::default(), &mut pc, false, &[&steps], &[true]);
+    assert_eq!(pc.did, ["press Save"]);
+    assert!(pc.sent[1].contains("Steps 1 to 2 were done. Step 3 was not done: another window came to the front."), "{}", pc.sent[1]);
+
+    // The visit ends in the middle: with a no, with a refusal, with a stop, and when it was told already.
+    let ends = |steps: &str, answers: &[bool], stop: bool| {
+        let mut pc = Pc::new(letter(), &[steps, ""]);
+        pc.answers = answers.iter().copied().collect();
+        if stop {
+            pc.on_ask = Some(Box::new(|pc| pc.stop_at = Some(pc.now + 300)));
+        }
+        Session::default().visit(&mut pc, false)
+    };
+    let two = act(r#"{"do":"press","n":2},{"do":"press","n":4}"#);
+    assert_eq!(ends(&two, &[true, false], false), (Ending::SaidNo, "Step 1 was done. Step 2 was not done. ".into()));
+    assert_eq!(ends(&two, &[false], false), (Ending::SaidNo, "Step 1 was not done. ".into()));
+    assert_eq!(ends(&two, &[true], true), (Ending::Stopped, "Step 1 may be half done. ".into()));
+    assert_eq!(ends(&act(r#"{"do":"press","n":2}"#), &[true], false), (Ending::Answered, String::new()));
+}
+#[test]
+fn a_new_check_of_another_program_is_a_new_job() {
+    let job = |text: &str, n: u32, last: bool| format!(r#"{{"check":{{"kind":"text_shown","text":"{text}"}},"steps":[{{"do":"press","n":{n}}}],"last":{last}}}"#);
+    let mut pc = Pc::new(letter(), &[]);
+    let (saved, never) = (job("Saved", 2, false), job("Never there", 2, true));
+    let end = visit(&mut Session::default(), &mut pc, false, &[&saved, &never, &never], &[true]);
+    assert!(matches!(end, Ending::Checked(Outcome::NotDone(_))), "{end:?} {:?}", pc.said);
+    // It looks at how things are now: what was there before the new job proves nothing.
+    let mut pc = Pc::new(letter(), &[]);
+    let (save, again) = (act(r#"{"do":"press","n":2}"#), job("Saved", 2, true));
+    assert!(matches!(visit(&mut Session::default(), &mut pc, false, &[&save, &again], &[true]), Ending::Checked(Outcome::Unsure(_))));
+}
+#[test]
+fn every_move_of_another_program_is_asked_once() {
+    let mut pc = Pc::new(letter(), &[]);
+    let go = |f: &str| act(&format!(r#"{{"do":"move_file","from":"Downloads\\{f}","to":"Documents"}}"#));
+    visit(&mut Session::default(), &mut pc, false, &[&go("a.pdf"), &go("b.pdf")], &[true, true]);
+    assert_eq!((pc.asked.len(), pc.did.len()), (2, 2), "{:?}", pc.asked);
+    assert!(pc.why.iter().all(|w| w.contains("another program") && !w.contains("counts")), "{:?}", pc.why);
+}
+/// She waits for his hands, and meanwhile he goes to another window. The pretend PC fails the test when his hands would still
+/// stop her while the AI thinks about that.
+#[test]
+fn he_goes_to_another_window_while_she_waits() {
+    let mut pc = Pc::new(letter(), &[HELLO, HELLO]);
+    pc.at_it = 1;
+    pc.on_look = Some(Box::new(|pc| {
+        if pc.at_it == 0 && pc.sent.len() == 1 {
+            pc.screen.window.id = 9;
+        }
+    }));
+    assert_eq!(run(&mut pc, "write hello"), Ending::Checked(Outcome::Done));
+    assert!(pc.sent[1].contains("another window came to the front"));
 }

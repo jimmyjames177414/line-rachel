@@ -396,7 +396,7 @@ fn two_files_with_one_name_are_not_guessed() {
     let mut pc = Pc::new(desk(), &[&plan(NEVER, &[r#"{"do":"move_file","from":"Downloads\\two","to":"Documents"}"#]), r#"{"question":"The PDF or the text?"}"#]);
     assert_eq!(run_once(&mut pc), Ending::Asked);
     assert!(pc.did.is_empty() && pc.asked.is_empty());
-    assert!(pc.sent[1].contains("Nothing was moved") && pc.sent[1].contains("with the endings pdf, txt."));
+    assert!(pc.sent[1].contains("Step 1 was not done") && pc.sent[1].contains("with the endings pdf, txt."));
 }
 #[test]
 fn a_file_name_cannot_talk_to_the_model() {
@@ -446,7 +446,7 @@ fn a_file_that_changed_while_he_was_asked_is_not_moved() {
     pc.answers = [true].into();
     pc.on_ask = Some(Box::new(|p| p.put("Downloads\\a.pdf", 99)));
     assert_eq!(run_once(&mut pc), Ending::CannotDo);
-    assert!(pc.did.is_empty() && pc.sent[1].contains("nothing was moved"));
+    assert!(pc.did.is_empty() && pc.sent[1].contains("Step 1 was not done"));
 }
 #[test]
 fn after_reading_a_page_a_move_asks_for_that_too() {

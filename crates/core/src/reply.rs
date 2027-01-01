@@ -27,6 +27,8 @@ pub enum Reply {
         ns: Vec<u32>,
         say: String,
     },
+    /// Nothing but the newest list, please. The AI gets that anyway, so this is for a program such as Claude Code.
+    Look,
     /// It wants to know which windows are open.
     Windows,
     /// It wants to read the window with this number on that list.
@@ -42,6 +44,8 @@ struct Raw {
     circle: Option<Vec<u32>>,
     #[serde(default)]
     say: Option<String>,
+    #[serde(default)]
+    look: Option<bool>,
     #[serde(default)]
     windows: Option<bool>,
     #[serde(default)]
@@ -90,9 +94,11 @@ pub fn read(text: &str) -> Result<Reply, String> {
     let (question, cannot, answer) = (set(raw.question), set(raw.cannot), set(raw.answer));
     let steps = raw.steps.unwrap_or_default();
     let finished = raw.finished.unwrap_or(false);
-    let windows = raw.windows.unwrap_or(false);
-    let kinds =
-        [!steps.is_empty(), finished, question.is_some(), cannot.is_some(), answer.is_some(), windows, raw.read.is_some(), raw.picture.is_some(), raw.circle.is_some()].iter().filter(|x| **x).count();
+    let (look, windows) = (raw.look.unwrap_or(false), raw.windows.unwrap_or(false));
+    let kinds = [!steps.is_empty(), finished, question.is_some(), cannot.is_some(), answer.is_some(), look, windows, raw.read.is_some(), raw.picture.is_some(), raw.circle.is_some()]
+        .iter()
+        .filter(|x| **x)
+        .count();
     if kinds != 1 {
         return Err("give exactly one of steps, finished, question, cannot, answer, windows, read, picture or circle".into());
     }
@@ -104,6 +110,9 @@ pub fn read(text: &str) -> Result<Reply, String> {
     }
     if raw.say.is_some() {
         return Err("\"say\" only goes with \"circle\"".into());
+    }
+    if look {
+        return Ok(Reply::Look);
     }
     if windows {
         return Ok(Reply::Windows);

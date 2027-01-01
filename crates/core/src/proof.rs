@@ -2,6 +2,8 @@
 //! How the app knows that something really happened. The check is chosen before the first step and read by plain code,
 //! never by the model. There are three answers, and "I don't know" is never a yes.
 use crate::prompt::clean;
+use crate::screen::{host_of, is_browser, Item, Role, Screen};
+use crate::words::plain;
 use crate::world::last_part;
 use serde::{Deserialize, Serialize};
 
@@ -100,10 +102,92 @@ pub fn settle(check: &Check, before: &Reading, after: &Reading, acted: bool) -> 
     }
 }
 
+/// Does the program in front go by this name?
+pub fn goes_by(name: &str, title: &str, app: &str) -> bool {
+    let (n, t) = (plain(name), plain(title));
+    let short = |s: &str| s.replace(' ', "");
+    !n.is_empty() && (format!(" {t} ").contains(&format!(" {n} ")) || short(&plain(app)) == short(&n) || !app.is_empty() && format!(" {n} ").contains(&format!(" {} ", plain(app))))
+}
+
+pub fn page_is(page: &str, starts: &str) -> bool {
+    let cut = |u: &str| {
+        let u = u.trim().to_lowercase();
+        let u = u.split_once("://").map(|x| x.1.to_string()).unwrap_or(u);
+        u.strip_prefix("www.").map(String::from).unwrap_or(u).trim_end_matches('/').to_string()
+    };
+    let (p, s) = (cut(page), cut(starts));
+    let strip = |h: String| h.strip_prefix("www.").map(String::from).unwrap_or(h);
+    strip(host_of(page)) == strip(host_of(starts)) && p.starts_with(&s)
+}
+
+/// Why nothing in such a window is read, not even for a check: the answer would tell what stands there.
+pub const HIDDEN: &str = "I don't look at banks, payment pages and password managers";
+
+/// The checks that need the list of controls.
+pub fn on_screen(c: &Check, s: &Screen) -> Reading {
+    let has = |i: &Item, t: &str| {
+        let flat = |x: &str| x.replace("\r\n", "\n").replace('\r', "\n").to_lowercase();
+        flat(&i.name).contains(&flat(t)) || i.value.as_deref().is_some_and(|v| flat(v).contains(&flat(t)))
+    };
+    let miss = || if s.cut { Reading::Unknown("there is more in this window than I can read".into()) } else { Reading::No };
+    match c {
+        Check::TextShown { text } => {
+            if s.items.iter().any(|i| has(i, text)) {
+                Reading::Yes
+            } else {
+                miss()
+            }
+        }
+        Check::FieldHolds { name, text } => {
+            let fit = |i: &&Item| i.role == Role::Field && (plain(&i.name) == plain(name) || name.trim().is_empty() && (i.multiline || i.focused));
+            let mut found = s.items.iter().filter(fit).peekable();
+            if found.peek().is_none() {
+                return miss();
+            }
+            if found.any(|i| i.value.as_deref().is_some_and(|v| v.replace("\r\n", "\n").replace('\r', "\n").contains(&text.replace("\r\n", "\n")))) {
+                Reading::Yes
+            } else {
+                Reading::No
+            }
+        }
+        Check::SwitchIs { name, on } => {
+            let v: Vec<bool> = s.items.iter().filter(|i| plain(&i.name) == plain(name)).filter_map(|i| i.on).collect();
+            match v.as_slice() {
+                [one] => {
+                    if one == on {
+                        Reading::Yes
+                    } else {
+                        Reading::No
+                    }
+                }
+                [] => Reading::Unknown(format!("I can't find a switch called {name}")),
+                _ => Reading::Unknown(format!("there are several switches called {name}")),
+            }
+        }
+        Check::PageIs { starts } => match &s.window.page {
+            Some(p) if page_is(p, starts) => Reading::Yes,
+            None if is_browser(&s.window.app) => Reading::Unknown("the browser doesn't tell which page it shows".into()),
+            _ => Reading::No,
+        },
+        Check::InFront { name } if goes_by(name, &s.window.title, &s.window.app) => Reading::Yes,
+        Check::InFront { .. } => Reading::No,
+        _ => Reading::Unknown("I can't read that on the screen".into()),
+    }
+}
+
 impl Check {
     /// Read from the list of controls, so a window that comes up later can already look like that.
     pub fn on_the_screen(&self) -> bool {
         matches!(self, Check::TextShown { .. } | Check::FieldHolds { .. } | Check::SwitchIs { .. })
+    }
+    /// The words in it that are looked for.
+    pub fn words_mut(&mut self) -> Option<&mut String> {
+        match self {
+            Check::TextShown { text } | Check::FieldHolds { text, .. } => Some(text),
+            Check::WindowOpen { title, .. } => Some(title),
+            Check::PageIs { starts } => Some(starts),
+            _ => None,
+        }
     }
     /// Too little to prove anything: one or two letters are on every screen.
     pub fn too_weak(&self) -> bool {
@@ -129,7 +213,7 @@ impl Check {
             Check::WindowOpen { title, open: true } => format!("a window called \"{}\"", clean(title, 40)),
             Check::WindowOpen { title, open: false } => format!("\"{}\" closed", clean(title, 40)),
             Check::InFront { name } => format!("{} in front", clean(name, 40)),
-            Check::PageIs { starts } => format!("the page {}", crate::screen::host_of(starts)),
+            Check::PageIs { starts } => format!("the page {}", host_of(starts)),
             Check::FileSaved { path } => format!("the file {}", clean(last_part(path), 60)),
             Check::FileMoved { from, to } => format!("{} in {}", clean(last_part(from), 60), clean(last_part(to), 40)),
             Check::DarkMode { on } => format!("{} mode", if *on { "dark" } else { "light" }),
@@ -146,7 +230,7 @@ impl Check {
             Check::SwitchIs { name, on } => format!("Turned {} {} at {at}. I checked the switch.", if *on { "on" } else { "off" }, clean(name, 40)),
             Check::WindowOpen { title, open } => format!("{} \"{}\" at {at}. I checked the windows.", if *open { "Opened" } else { "Closed" }, clean(title, 40)),
             Check::InFront { name } => format!("Brought {} to the front at {at}. I checked the window.", clean(name, 40)),
-            Check::PageIs { starts } => format!("Opened {} at {at}. I checked the address.", crate::screen::host_of(starts)),
+            Check::PageIs { starts } => format!("Opened {} at {at}. I checked the address.", host_of(starts)),
             Check::FileSaved { path } => format!("Saved {} at {at}. I checked the file.", clean(last_part(path), 60)),
             Check::FileMoved { from, to } => format!("Moved {} to {} at {at}. I checked both places.", clean(last_part(from), 60), clean(last_part(to), 40)),
             Check::DarkMode { on } => format!("Turned on {} mode at {at}. I checked the setting.", if *on { "dark" } else { "light" }),
@@ -287,5 +371,55 @@ mod tests {
         assert!(Check::TextShown { text: "...".into() }.too_weak());
         assert!(!Check::TextShown { text: "Saved".into() }.too_weak());
         assert!(Check::PageIs { starts: "http".into() }.too_weak());
+    }
+    fn item(role: Role, name: &str, value: Option<&str>, on: Option<bool>) -> Item {
+        Item { n: 1, key: "k".into(), role, name: name.into(), value: value.map(Into::into), on, enabled: true, focused: false, password: false, multiline: false, rich: false, area: (0, 0, 9, 9) }
+    }
+    fn reads(c: Check, items: Vec<Item>, cut: bool) -> Reading {
+        on_screen(&c, &Screen { items, cut, ..Default::default() })
+    }
+    #[test]
+    fn text_on_the_screen() {
+        let c = || Check::TextShown { text: "saved".into() };
+        assert_eq!(reads(c(), vec![item(Role::Text, "All Saved.", None, None)], false), Reading::Yes);
+        assert_eq!(reads(c(), vec![item(Role::Field, "x", Some("was saved"), None)], false), Reading::Yes);
+        assert_eq!(reads(c(), vec![item(Role::Text, "Saving", None, None)], false), Reading::No);
+        assert!(matches!(reads(c(), vec![item(Role::Text, "Saving", None, None)], true), Reading::Unknown(_)), "a list that was cut proves no absence");
+    }
+    #[test]
+    fn text_in_a_field() {
+        let c = |name: &str| Check::FieldHolds { name: name.into(), text: "a\nb".into() };
+        assert_eq!(reads(c("Name"), vec![item(Role::Field, "name:", Some("xa\r\nb"), None)], false), Reading::Yes);
+        assert_eq!(reads(c("Name"), vec![item(Role::Field, "Name", Some("ab"), None)], false), Reading::No);
+        assert_eq!(reads(c("Name"), vec![item(Role::Field, "City", Some("a\nb"), None)], false), Reading::No);
+        assert!(matches!(reads(c("Name"), vec![item(Role::Field, "City", Some("a\nb"), None)], true), Reading::Unknown(_)));
+        assert_eq!(reads(c("Name"), vec![item(Role::Text, "Name", Some("a\nb"), None)], false), Reading::No, "a label is no field");
+    }
+    #[test]
+    fn switches() {
+        let c = |on| Check::SwitchIs { name: "Wi-Fi".into(), on };
+        assert_eq!(reads(c(true), vec![item(Role::Tick, "Wi-Fi", None, Some(true))], false), Reading::Yes);
+        assert_eq!(reads(c(true), vec![item(Role::Tick, "Wi-Fi", None, Some(false))], false), Reading::No);
+        assert!(matches!(reads(c(true), vec![], false), Reading::Unknown(_)));
+        let two = || item(Role::Tick, "Wi-Fi", None, Some(true));
+        assert!(matches!(reads(c(true), vec![two(), two()], false), Reading::Unknown(_)), "two with one name");
+    }
+    #[test]
+    fn a_browser_that_does_not_tell_its_page() {
+        let c = Check::PageIs { starts: "https://a.example".into() };
+        let mut s = Screen::default();
+        assert_eq!(on_screen(&c, &s), Reading::No);
+        s.window.app = "chrome".into();
+        assert!(matches!(on_screen(&c, &s), Reading::Unknown(_)));
+        s.window.page = Some("https://a.example/x".into());
+        assert_eq!(on_screen(&c, &s), Reading::Yes);
+    }
+    #[test]
+    fn names_and_pages() {
+        assert!(goes_by("Notepad", "Untitled - Notepad", "notepad"));
+        assert!(goes_by("Visual Studio Code", "x", "code") && !goes_by("Word", "Password list", "notepad"));
+        assert!(page_is("https://www.youtube.com/", "https://youtube.com"));
+        assert!(page_is("https://en.wikipedia.org/wiki/Line", "https://en.wikipedia.org/wiki"));
+        assert!(!page_is("https://youtube.com.evil.example/", "https://youtube.com"));
     }
 }
