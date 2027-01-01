@@ -10,7 +10,7 @@ Line Rachel is the one you talk to. She is drawn with one line, and that line is
 
 The code is under the [MIT licence](LICENSE). The drawings are not: see [LICENSE-DRAWINGS.md](LICENSE-DRAWINGS.md).
 
-Want to talk to the Claude Code sessions on your PC from the kitchen instead? That is a project of its own: [Talk It Done](https://github.com/jimmyjames177414/talk-it-done).
+Want to talk to the Claude Code sessions on your PC from the kitchen instead? That is a project of its own: [Talk It Done](https://github.com/jimmyjames177414/talk-it-done). This app can take requests from it, when you [open the door for that](docs/details.md#from-an-echo).
 
 [Why you'll want it](#why-youll-want-it) · [Try it](#try-it) · [How it stays safe](#how-it-stays-safe) · [What she can't do yet](#what-she-cant-do-yet) · [Which AI](#which-ai) · [For whoever works on it](#for-whoever-works-on-it) · [All the details](docs/details.md)
 
@@ -163,6 +163,7 @@ More about [files](docs/details.md#files), [Show me](docs/details.md#show-me), [
 | `crates/core/src/gate.rs` | The rules, R01 to R20. A number never gets a new meaning. A rule can add a question and never take one away |
 | `crates/core/src/proof.rs` | The checks and the three answers |
 | `src/files.rs` | Moving a file |
+| `crates/core/src/echo.rs`, `src/win/door.rs` | Requests from an Echo: what one may look like, and the door they come through |
 | `src/win` | Everything that calls Windows |
 | `src/bin/talk-it-done-desktop-stop.rs` | The stop program |
 | `scripts/setup.iss` | The setup file. `scripts/try-setup.ps1` tries it on GitHub's machine |

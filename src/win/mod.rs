@@ -2,6 +2,7 @@
 //! Small helpers for calls into Windows.
 pub mod camera;
 pub mod codex;
+pub mod door;
 pub mod eyes;
 pub mod finder;
 pub mod hands;

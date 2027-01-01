@@ -6,6 +6,7 @@
 //! talk-it-done-desktop hear <file>     prints the words in a WAV file (16 kHz, 16 bit, one channel)
 //! talk-it-done-desktop say "<words>" [file]  her voice: writes a WAV file, and prints what the app itself hears in it
 //! talk-it-done-desktop hand [picture]  says if there is a raised hand in a picture; without one it watches the camera for 15 seconds
+//! talk-it-done-desktop from-echo       reads one request from the input and hands it to the app that runs (see docs/details.md)
 //! talk-it-done-desktop key <service>   reads a key from the input and keeps it in Windows' Credential Manager
 //! talk-it-done-desktop check           says what is ready and what is missing
 #![cfg_attr(windows, windows_subsystem = "windows")]
@@ -65,6 +66,20 @@ fn main() -> std::process::ExitCode {
         }
         Some("hear") => say(hear(&word)),
         Some("hand") => say(Settings::load().and_then(|s| lookout::report(&s.camera, &s.voice_folder(), &word))),
+        Some("from-echo") => {
+            use std::io::{BufRead, Read, Write};
+            let mut l = String::new();
+            let _ = std::io::stdin().lock().take(line_core::echo::LONGEST_LINE as u64).read_line(&mut l);
+            let taken = win::door::hand_over(&l, |back| {
+                let mut o = std::io::stdout();
+                let _ = o.write_all(back.as_bytes()).and_then(|_| o.flush());
+            });
+            if taken {
+                ExitCode::SUCCESS
+            } else {
+                ExitCode::from(2)
+            }
+        }
         Some("key") if matches!(word.as_str(), "anthropic" | "openai") => {
             println!("Paste the key and press Enter. An empty line removes it.");
             let mut k = String::new();
@@ -92,7 +107,7 @@ fn main() -> std::process::ExitCode {
             .join("\n")
         })),
         Some("say") => say(voice(&word, args.get(2))),
-        Some(_) => say(Err("I know: do, look, windows, hear, say, hand, key, check".into())),
+        Some(_) => say(Err("I know: do, look, windows, hear, say, hand, from-echo, key, check".into())),
     }
 }
 

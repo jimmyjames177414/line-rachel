@@ -53,7 +53,7 @@ impl Lookout {
                     continue;
                 }
                 was = true;
-                let end = if camera::locked() { Ok(()) } else { one(&camera, &voice, &mut finder, &on, &to, &mut said) };
+                let end = if locked() { Ok(()) } else { one(&camera, &voice, &mut finder, &on, &to, &mut said) };
                 match end {
                     Ok(()) => nap(500),
                     Err(e) => {
@@ -75,6 +75,10 @@ impl Lookout {
         self.0.load(SeqCst)
     }
 }
+/// Then the camera is off. When Windows doesn't tell, it counts as not locked.
+fn locked() -> bool {
+    camera::locked() == Some(true)
+}
 fn nap(ms: u64) {
     std::thread::sleep(Duration::from_millis(ms));
 }
@@ -90,7 +94,7 @@ fn one(camera: &str, voice: &Path, finder: &mut Option<Finder>, on: &AtomicBool,
     let go_on = || {
         if now_ms().saturating_sub(asked) > 1000 {
             asked = now_ms();
-            if camera::locked() {
+            if locked() {
                 return false;
             }
         }

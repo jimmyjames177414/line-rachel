@@ -6,6 +6,7 @@
 pub mod aloud;
 pub mod commands;
 pub mod deeds;
+pub mod echo;
 pub mod gate;
 pub mod look;
 pub mod prompt;

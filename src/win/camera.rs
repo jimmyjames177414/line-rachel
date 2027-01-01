@@ -212,16 +212,15 @@ pub fn from_file(path: &str) -> Result<Shot, String> {
     read().map_err(|e| format!("{path} can't be read: {}", e.message()))
 }
 
-/// Nobody is signed in at the screen. Then the camera is off, and a hand in front of it does nothing. When Windows doesn't
-/// tell, it counts as signed in.
-pub fn locked() -> bool {
+/// Nobody is signed in at the screen. None: Windows doesn't tell.
+pub fn locked() -> Option<bool> {
     unsafe {
         let (mut at, mut n) = (windows::core::PWSTR::null(), 0);
         if WTSQuerySessionInformationW(Some(WTS_CURRENT_SERVER_HANDLE), WTS_CURRENT_SESSION, WTSSessionInfoEx, &mut at, &mut n).is_err() || at.is_null() {
-            return false;
+            return None;
         }
         let i = (n as usize >= std::mem::size_of::<WTSINFOEXW>()).then(|| (at.0 as *const WTSINFOEXW).read_unaligned());
         WTSFreeMemory(at.0 as *mut _);
-        i.is_some_and(|i| i.Level == 1 && i.Data.WTSInfoExLevel1.SessionFlags == WTS_SESSIONSTATE_LOCK as i32)
+        i.filter(|i| i.Level == 1).map(|i| i.Data.WTSInfoExLevel1.SessionFlags == WTS_SESSIONSTATE_LOCK as i32)
     }
 }

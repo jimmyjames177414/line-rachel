@@ -12,6 +12,7 @@ const SIGNS: &[(&str, &[&str])] = &[
     ("screen", &["IUIAutomation", "GetForegroundWindow", "BitBlt", "PrintWindow"]),
     ("microphone", &["waveIn"]),
     ("camera", &["MediaCapture", "Camera::open"]),
+    ("requests", &["CreateNamedPipeW"]),
     ("speaker", &["ISpVoice", "PlaySound", "waveOut"]),
     ("settings", &["RegSetKeyValue", "SetMasterVolumeLevelScalar"]),
     ("keyring", &["CredRead", "CredWrite", "secret::get", "secret::set"]),

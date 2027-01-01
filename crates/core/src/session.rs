@@ -44,6 +44,9 @@ pub enum Ending {
 pub struct Session {
     last: Vec<Deed>,
     open: Option<Open>,
+    /// What comes now was said in another room. The question that is open on the other side waits there for its own answer.
+    far: bool,
+    other: Option<Open>,
 }
 
 struct Open {
@@ -135,6 +138,14 @@ impl Session {
         };
         w.note("end", &name(&ending));
         ending
+    }
+
+    /// Where the next words come from. An answer belongs to the question that was asked there.
+    pub fn from_far(&mut self, far: bool) {
+        if self.far != far {
+            self.far = far;
+            std::mem::swap(&mut self.open, &mut self.other);
+        }
     }
 
     /// The question that is still open, if it isn't too old.
@@ -377,7 +388,11 @@ impl Session {
             Ok(a) => (Step::OpenApp { name: a.to_string() }, Check::InFront { name: a.to_string() }),
             Err(many) if many.len() > 1 => {
                 let list = many.iter().take(3).copied().collect::<Vec<_>>().join(", or ");
-                tell(w, Mood::NeedsYou, &format!("Which one: {list}?"));
+                let q = format!("Which one: {list}?");
+                tell(w, Mood::NeedsYou, &q);
+                // The AI gets to know what the answer is about.
+                let talk = vec![Said::new(false, format!("The person says: open {}", prompt::clean(what, 200))), Said::new(true, serde_json::json!({ "question": q }).to_string())];
+                self.open = Some(Open { at: w.now(), talk, trail: Trail { said: format!(" open {what}"), ..Default::default() }, guide: false });
                 return Some(Ending::Asked);
             }
             Err(_) => {

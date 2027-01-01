@@ -246,6 +246,30 @@ fn after_reading_a_page_one_yes_opens_one_window() {
     assert_eq!(pc.asked, ["Type \"Rain\" into a field without a name in \"Untitled - Notepad\""], "he named the program himself, and one yes is enough for its window");
 }
 #[test]
+fn an_answer_belongs_to_the_question_of_its_own_room() {
+    let mut pc = Pc::new(letter(), &[r#"{"question":"Which text?"}"#, r#"{"question":"Which colour?"}"#, r#"{"answer":"Fine."}"#, HELLO]);
+    let mut s = Session::default();
+    assert_eq!(s.run(&mut pc, "write the text"), Ending::Asked);
+    s.from_far(true);
+    assert_eq!(s.run(&mut pc, "make it prettier"), Ending::Asked);
+    assert!(!pc.sent[1].contains("write the text"));
+    s.from_far(true);
+    assert_eq!(s.run(&mut pc, "blue"), Ending::Answered);
+    assert!(pc.sent[2].contains("make it prettier") && !pc.sent[2].contains("write the text"));
+    s.from_far(false);
+    s.run(&mut pc, "the one about the weather");
+    assert!(pc.sent[3].contains("write the text") && !pc.sent[3].contains("prettier"));
+}
+#[test]
+fn which_one_of_two_programs() {
+    let mut pc = Pc::new(letter(), &[r#"{"answer":"All right."}"#]);
+    pc.apps = vec!["Paint 3D".into(), "Paint Shop".into()];
+    let mut s = Session::default();
+    assert_eq!(s.run(&mut pc, "open paint"), Ending::Asked);
+    s.run(&mut pc, "the second one");
+    assert!(pc.sent[0].contains("open paint") && pc.sent[0].contains("Which one: Paint 3D, or Paint Shop?") && pc.sent[0].contains("the second one"), "{}", pc.sent[0]);
+}
+#[test]
 fn what_was_read_is_not_forgotten_by_asking_a_question() {
     let mut page = letter();
     page.window = Window { page: Some("https://news.example/today".into()), ..window(7, "chrome", "News") };
