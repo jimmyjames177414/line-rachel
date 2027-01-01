@@ -340,11 +340,17 @@ mod tests {
         let user = me().unwrap();
         let p = place(&user, true).unwrap();
         unsafe {
-            let (mut d, mut s) = (PSECURITY_DESCRIPTOR::default(), PWSTR::null());
-            assert_eq!(GetSecurityInfo(p.0 .0, SE_KERNEL_OBJECT, DACL_SECURITY_INFORMATION, None, None, None, None, Some(&mut d)), ERROR_SUCCESS);
+            let (mut d, mut s, mut acl) = (PSECURITY_DESCRIPTOR::default(), PWSTR::null(), std::ptr::null_mut());
+            assert_eq!(GetSecurityInfo(p.0 .0, SE_KERNEL_OBJECT, DACL_SECURITY_INFORMATION, None, None, Some(&mut acl), None, Some(&mut d)), ERROR_SUCCESS);
             ConvertSecurityDescriptorToStringSecurityDescriptorW(d, SDDL_REVISION_1, DACL_SECURITY_INFORMATION, &mut s, None).unwrap();
             let list = s.to_string().unwrap();
-            assert!(user.starts_with("S-1-") && list.starts_with("D:P(A;") && list.matches('(').count() == 1 && list.ends_with(&format!(";{user})")), "{list}");
+            assert!(list.starts_with("D:P(A;") && list.matches('(').count() == 1, "{list}");
+            // Who stands there is not read from the text: Windows shortens some users, "LA" for its own administrator.
+            let (mut entry, mut mine) = (std::ptr::null_mut(), PSID::default());
+            GetAce(acl, 0, &mut entry).unwrap();
+            ConvertStringSidToSidW(wide(&user).ptr(), &mut mine).unwrap();
+            let there = PSID(&raw mut (*(entry as *mut ACCESS_ALLOWED_ACE)).SidStart as *mut _);
+            assert!(EqualSid(there, mine).is_ok(), "{list} {user}");
         }
         drop(p);
 
