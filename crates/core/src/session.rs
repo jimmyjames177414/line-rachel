@@ -89,7 +89,7 @@ struct Trail {
     pressed: Vec<String>,
     /// Those it had pressed when the check was not so. Maybe they worked, and only the words are different.
     doubted: Vec<String>,
-    /// The words that stood somewhere before the first step. They prove nothing.
+    /// The words that stood somewhere before its last steps. They prove nothing.
     old_words: Vec<String>,
     /// It brought a window to the front.
     brought: bool,
@@ -581,7 +581,7 @@ impl Session {
             };
             let kind = place(&screen.window);
             let here = Spot::of(&screen.window);
-            if !acted && !guest {
+            if !told_not_yet && !guest {
                 trail.old_words.extend(screen.items.iter().filter_map(shows));
             }
             let shown = if kind == Place::Secret {
@@ -604,8 +604,8 @@ impl Session {
                 }
                 Ok(a) => a,
                 Err(Slip::Failed(e)) if acted => {
-                    // What was done is done. So the PC looks, although nobody is there to ask.
-                    if let Some((c, before)) = &check {
+                    // Before, it said that everything was done, and the PC didn't see it yet. Maybe only the page was slow.
+                    if let Some((c, before)) = check.as_ref().filter(|_| told_not_yet) {
                         let o = settle(c, before, &reading(w, c, guest, false), acted);
                         if o == Outcome::Done {
                             let o = still(w, c, &passed, o);
@@ -726,13 +726,16 @@ impl Session {
                 }
                 Reply::Finished => last = true,
                 Reply::Shown(n) => {
-                    let new = screen.item(n).filter(|i| told_not_yet && i.role != Role::Field).and_then(shows).filter(|t| !trail.old_words.contains(t));
+                    let asked = told_not_yet && check.as_ref().is_some_and(|(c, _)| by_words(c));
+                    let new = screen.item(n).filter(|i| asked && i.role != Role::Field).and_then(shows).filter(|t| !trail.old_words.contains(t) && !says_no(t));
                     let Some(shown) = new.map(|text| Check::TextShown { text }).filter(|c| !c.too_weak()) else {
                         bad += 1;
                         if bad >= most_bad {
                             return broke(w, "the AI kept giving answers I can't use");
                         }
-                        say_first = "That shows nothing: it must be a text that wasn't there before your first step, and only after the PC said that the check is not so.".into();
+                        say_first =
+                            "That shows nothing: it must be a text that wasn't there before your last steps and that doesn't speak of a failure, and only after the PC said that the check is not so."
+                                .into();
                         continue;
                     };
                     w.note("check", "shown");
@@ -760,9 +763,9 @@ impl Session {
                             continue;
                         }
                         // A later one is no way out of the first. But "the name is there" may be so already, and "saved" comes last.
-                        (false, Some(c)) if acted && !guest && !matches!(c, Check::CannotTell { .. }) => {
+                        (false, Some(c)) if acted && !guest && !matches!(c, Check::CannotTell { .. } | Check::FileSaved { .. } | Check::FileMoved { .. }) => {
                             if let Some((old, before)) = check.take() {
-                                let better = c != old && reading(w, &old, guest, false) == Reading::Yes && reading(w, &c, guest, true) == Reading::No;
+                                let better = c != old && reading(w, &old, guest, false) == Reading::Yes && reading(w, &c, guest, false) == Reading::No;
                                 check = Some(if better {
                                     w.note("check", "later");
                                     passed.push(old);
@@ -830,7 +833,7 @@ impl Session {
                 if after == Reading::No && !told_not_yet {
                     told_not_yet = true;
                     say_first = format!("Not done yet: the PC looked, and {} is not so. ", c.words());
-                    if !guest && matches!(c, Check::TextShown { .. } | Check::PageIs { .. } | Check::WindowOpen { .. }) {
+                    if !guest && by_words(c) {
                         trail.doubted = trail.pressed.clone();
                         say_first += "Read the list first. If it is done and only came in other words than you expected, give {\"shown\":n}, the number on the list that shows it, and don't do it a second time. ";
                     }
@@ -988,7 +991,7 @@ impl Session {
             };
             // A second press takes the first one back. The AI hears that once, and then it may.
             let tick = item.as_ref().filter(|i| i.role == Role::Tick && matches!(step, Step::Press { .. })).and_then(|i| Some((i.key.clone(), i.on?)));
-            if let Some(k) = tick.as_ref().and_then(|t| trail.turned.iter().position(|o| o == t)) {
+            if let Some(k) = tick.as_ref().and_then(|t| trail.turned.iter().position(|o| o == t && !trail.guest)) {
                 let (_, on) = trail.turned.swap_remove(k);
                 return Did::Tell(format!(
                     "it is {} by your own press, and another press takes that back. Give it again only when the person wants that",
@@ -997,11 +1000,9 @@ impl Session {
             }
             // The same with a button that seems to have done its work: another press may put a second one into the basket.
             let button = item.as_ref().filter(|i| i.role != Role::Tick && matches!(step, Step::Press { .. })).map(|i| i.key.clone());
-            if let Some(k) = trail.doubted.iter().position(|d| Some(d) == button.as_ref()) {
-                if now.items.iter().filter_map(shows).any(|t| !trail.old_words.contains(&t)) {
-                    trail.doubted.swap_remove(k);
-                    return Did::Tell("you pressed it already, and the window shows something new since then. Another press may do it twice. If it is done, give {\"shown\":n}. Press again only when the list shows that it did not work".into());
-                }
+            if button.as_ref().is_some_and(|b| trail.doubted.contains(b)) && now.items.iter().filter_map(shows).any(|t| !trail.old_words.contains(&t)) {
+                trail.doubted.clear();
+                return Did::Tell("you pressed it already, and the window shows something new since then. Another press may do it twice. If it is done, give {\"shown\":n}. Press again only when the list shows that it did not work".into());
             }
             let step = renumber(step, item.as_ref());
             let what = describe(&step, item.as_ref(), &now);
@@ -1183,11 +1184,22 @@ fn shows(i: &Item) -> Option<String> {
     let t = Some(i.name.trim()).filter(|t| !t.is_empty()).or(i.value.as_deref().map(str::trim))?;
     (!i.password && t.chars().any(char::is_alphanumeric)).then(|| t.to_string())
 }
-/// Done counts only when what was so on the way is still so.
+/// Does this check hang on words that a page may say in another way?
+fn by_words(c: &Check) -> bool {
+    matches!(c, Check::TextShown { .. } | Check::PageIs { .. } | Check::WindowOpen { open: true, .. })
+}
+/// A text that speaks of a failure shows no success, whatever the AI makes of it.
+fn says_no(t: &str) -> bool {
+    const NO: [&str; 16] = ["not", "no", "never", "cannot", "can't", "couldn't", "didn't", "isn't", "wasn't", "unable", "error", "failed", "failure", "invalid", "denied", "wrong"];
+    t.to_lowercase().replace('\u{2019}', "'").split(|c: char| !c.is_alphanumeric() && c != '\'').any(|w| NO.contains(&w))
+}
+/// Done counts only when what was so on the way is still so. And when only the later check isn't so, something was done all the same.
 fn still(w: &mut dyn Viewer, c: &Check, passed: &[Check], o: Outcome) -> Outcome {
-    match passed.iter().find(|p| o == Outcome::Done && w.read(p) != Reading::Yes) {
-        Some(p) => Outcome::Unsure(format!("{} is so, but {} isn't any more", c.words(), p.words())),
-        None => o,
+    let gone = passed.iter().find(|p| w.read(p) != Reading::Yes);
+    match (&o, gone, passed.last()) {
+        (Outcome::Done, Some(p), _) => Outcome::Unsure(format!("{} is so, but {} isn't any more", c.words(), p.words())),
+        (Outcome::NotDone(_), None, Some(p)) => Outcome::Unsure(format!("{} is so, but I didn't see {}", p.words(), c.words())),
+        _ => o,
     }
 }
 

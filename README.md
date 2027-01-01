@@ -20,7 +20,7 @@ Want to talk to the Claude Code sessions on your PC from the kitchen instead? Th
 
 > "I saved thank-you.docx at 9:14 AM. I checked the file."
 
-An AI can say "done" about anything. Here it doesn't get to. Before the first step it has to name how the result will be checked, and it can't take that back later, only add to it. Then **plain code reads the check, not the AI**: the file, the switch, the text in the field. When the right words come out differently than expected, the AI may point to them, but only to words that weren't there before, and the receipt reads them to you. There are three honest answers: *done*, *not done*, or *I could not confirm it*.
+An AI can say "done" about anything. Here it doesn't get to. Before the first step it has to name how the result will be checked, and no later check can take its place before the PC has seen that the first one is so. Then **plain code reads the check, not the AI**: the file, the switch, the text in the field. When a page says it in other words than expected, the AI may point to them once the PC has said "not yet". Only to words that are new since its last steps, and the receipt reads them to you, so you can judge for yourself. There are three honest answers: *done*, *not done*, or *I could not confirm it*.
 
 The receipt is said and shown, and it isn't kept anywhere.
 

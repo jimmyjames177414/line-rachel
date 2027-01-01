@@ -162,9 +162,8 @@ impl Eyes for Pc {
         Ok(Picture { jpeg: vec![1, 2, 3], size: (800, 600) })
     }
     fn begin(&mut self, c: &Check) -> Reading {
-        if let Check::FileMoved { from, to } = c {
-            self.moving = self.find_file(from, to).ok();
-        }
+        // As the real one does it: a new beginning forgets the file of the one before.
+        self.moving = if let Check::FileMoved { from, to } = c { self.find_file(from, to).ok() } else { None };
         self.reading(c)
     }
     fn read(&mut self, c: &Check) -> Reading {
