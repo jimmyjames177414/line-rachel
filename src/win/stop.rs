@@ -10,6 +10,7 @@ use line_core::world::Slip;
 use std::os::windows::io::AsRawHandle;
 use std::os::windows::process::CommandExt;
 use std::process::{Child, Command};
+use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
 use std::sync::Mutex;
 use windows::Win32::Foundation::{HANDLE, WAIT_OBJECT_0};
 use windows::Win32::System::Threading::{CreateEventW, OpenEventW, ResetEvent, SetEvent, WaitForSingleObject, EVENT_ALL_ACCESS};
@@ -52,6 +53,8 @@ pub struct Stops {
     busy: Signal,
     esc: Signal,
     work: Signal,
+    /// He took the mouse or the keys, and that is why `stop` went up.
+    taken: AtomicBool,
     keeper: Mutex<Child>,
 }
 
@@ -72,7 +75,7 @@ impl Stops {
             let _ = keeper.kill();
             return Err("the stop program did not answer".into());
         }
-        Ok(Stops { stop, armed, busy, esc, work, keeper: Mutex::new(keeper) })
+        Ok(Stops { stop, armed, busy, esc, work, taken: AtomicBool::new(false), keeper: Mutex::new(keeper) })
     }
     /// The stop program is gone: that counts as a stop, because nobody could stop us.
     fn alone(&self) -> bool {
@@ -86,6 +89,14 @@ impl Stops {
         // The stop program closes us if a part of us hangs in the middle of sending.
         self.work.raise();
     }
+    /// He took the mouse or the keys while she was using them.
+    pub fn take_over(&self) {
+        self.taken.store(true, SeqCst);
+        self.stop_now();
+    }
+    pub fn taken(&self) -> bool {
+        self.taken.load(SeqCst)
+    }
     /// A new task was given. From here on Esc is about that one.
     pub fn expect(&self) {
         self.esc.lower();
@@ -93,6 +104,7 @@ impl Stops {
     }
     /// Begins the task that was given. False: he pressed Esc in the meantime.
     pub fn arm(&self) -> bool {
+        self.taken.store(false, SeqCst);
         self.stop.lower();
         self.armed.raise();
         !self.esc.up()

@@ -10,6 +10,16 @@ To remove it, use **Settings > Apps** in Windows. Your settings in `%APPDATA%\Ta
 
 `talk-it-done-desktop check` in a terminal says what is ready and what is missing.
 
+## When you take over
+
+- **While she points, presses or types** your own hands mean stop: a click, the wheel, a key, or the mouse moved by about a finger's width on the screen. A bump against the desk doesn't count, nor do the volume and music keys and F13 to F24. What you typed in that moment goes where the cursor is, so it can stand in the middle of her text. What was done until then stays, and "undo that" takes it back where it can.
+- **Before each step** she waits until your hands have been still for most of a second, and then looks at the window again. So you can read, scroll and write while the AI thinks. After a minute of waiting she gives up.
+- **Somebody else's hands count as yours:** the mouse and the keys of a remote control, such as TeamViewer, or of the keyboard on the screen. So does a program of your own that presses keys, such as one for macros.
+- **It doesn't look all the time,** only while a task is at work. Which key it was isn't kept, only when it was.
+- A finger on a touch screen doesn't count yet. Use Esc for that.
+
+`"let_go": false` in the settings turns it off. Then only Esc and the talk key stop her.
+
 ## Files
 
 She can move one file at a time into another folder, under the same name. Only between your own Desktop, Documents, Downloads, Pictures, Music and Videos, only on the same disk, and never over a file that is there.
@@ -77,7 +87,7 @@ Switch it on with **Raise a hand to talk (camera)** in the menu of the icon by t
 Say it in the kitchen, and it happens at your PC. For that you need [Talk It Done](https://github.com/jimmyjames177414/talk-it-done), which listens to your Echo, on the same PC. This app only opens a door for it, and the door is shut until you choose **Take requests from an Echo (Talk It Done)** in the menu of the icon by the clock, or put `"from_echo": true` in the settings and start the app again.
 
 - **It counts as spoken words, no more.** The same rules are read before every step. Whatever needs a yes waits for a finger on the key at the PC, for a minute, and the panel says "From the Echo". The first press only says that you are there, because you may have wanted to talk. Then she asks you, and you hold the key for yes. There is no way to send a yes through this door.
-- **The PC goes first.** While she works on something, or the key is held, a hand is up or the box to type into is open, a request gets "busy". When you talk with the key or type a task, that stops what came from the Echo. So does shutting the door. But she can't know that you are writing a letter in another program: a task from the Echo uses the window in front, like every task.
+- **The PC goes first.** While she works on something, or the key is held, a hand is up or the box to type into is open, a request gets "busy". When you talk with the key or type a task, that stops what came from the Echo. So does shutting the door. But it uses the window in front, like every task. If you are writing a letter there, she waits until your hands are still, and then that letter is what she works in.
 - **When the PC is locked** a request gets "locked", and a task from the Echo that still runs is stopped.
 - **"Undo that"** takes back the last task, wherever it came from. A question is answered where it was asked.
 - **You hear the answer at the Echo.** At the PC the panel shows it. Only a question that needs a yes is said here, too. The answer can hold what stands in your windows, so everybody near the Echo may hear it.

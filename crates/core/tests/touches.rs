@@ -13,6 +13,7 @@ const SIGNS: &[(&str, &[&str])] = &[
     ("microphone", &["waveIn"]),
     ("camera", &["MediaCapture", "Camera::open"]),
     ("requests", &["CreateNamedPipeW"]),
+    ("his hands", &["RegisterRawInputDevices"]),
     ("speaker", &["ISpVoice", "PlaySound", "waveOut"]),
     ("settings", &["RegSetKeyValue", "SetMasterVolumeLevelScalar"]),
     ("keyring", &["CredRead", "CredWrite", "secret::get", "secret::set"]),

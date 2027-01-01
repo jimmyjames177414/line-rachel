@@ -177,6 +177,12 @@ pub trait Human {
     fn hush(&mut self);
     /// Waits for a key. A voice is not listened to while this is open. `at`: the control it is about, so that he can see it.
     fn may_i(&mut self, what: &str, why: &str, at: Option<(i32, i32, i32, i32)>) -> Answer;
+    /// Waits until his own hands are off the mouse and the keys. From here on they mean: stop. True: he was at it, so much may
+    /// look different now.
+    fn my_turn(&mut self) -> bool;
+    /// The step is over, and his hands are his own again. True: he took the mouse or the keys in the middle of it, and that is
+    /// why it stopped.
+    fn let_go(&mut self) -> bool;
     fn stopped(&mut self) -> bool;
 }
 

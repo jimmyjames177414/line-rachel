@@ -20,6 +20,8 @@ pub struct Settings {
     /// Takes requests that somebody said to an Echo and Talk It Done handed over. Whatever needs a yes still waits for a finger
     /// on the talk key.
     pub from_echo: bool,
+    /// She stops when he takes the mouse or the keys while she points, presses or types.
+    pub let_go: bool,
     /// Says its answers aloud.
     pub speak: bool,
     /// She may take a picture of a window and show it to the AI when a task needs one. Never of a bank or a password manager.
@@ -51,6 +53,7 @@ impl Default for Settings {
             camera: String::new(),
             no_call: vec![],
             from_echo: false,
+            let_go: true,
             speak: true,
             pictures: true,
             rachel: true,

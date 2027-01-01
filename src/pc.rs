@@ -10,7 +10,7 @@ use crate::win::paint::Line;
 use crate::win::sound::{self, Tone};
 use crate::win::speak::Mouth;
 use crate::win::stop::Stops;
-use crate::win::{keys, now_ms, system};
+use crate::win::{grip, keys, now_ms, system};
 use line_core::aloud::question;
 use line_core::echo::State;
 use line_core::proof::{Check, Reading};
@@ -29,6 +29,12 @@ const TAP_MS: u64 = 300;
 /// A hold that began this soon was meant for something else: he can't have read the question yet.
 const READ_MS: u64 = 1000;
 const ASK_MS: u64 = 60_000;
+/// His hands have to be still for so long before she takes the mouse or the keys.
+const STILL_MS: u64 = 700;
+/// So long she waits for that. Then he has other things to do.
+const WAIT_MS: u64 = 60_000;
+/// A shorter wait is nothing to talk about.
+const SHORT_MS: u64 = 300;
 
 /// A question is open: the talk key now means yes and nothing else.
 pub static ASKING: AtomicBool = AtomicBool::new(false);
@@ -370,6 +376,26 @@ impl Human for Pc {
         };
         ASKING.store(false, SeqCst);
         answer
+    }
+    fn my_turn(&mut self) -> bool {
+        let (from, mut told) = (now_ms(), false);
+        while grip::still_ms() < STILL_MS && !self.stops.stopped() {
+            let waited = now_ms() - from;
+            if waited > WAIT_MS {
+                self.stops.take_over();
+            }
+            if waited > SHORT_MS && !told {
+                told = true;
+                self.show(Mood::Thinking, "I wait until you let go of the mouse and the keys");
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        grip::at_work(true);
+        told
+    }
+    fn let_go(&mut self) -> bool {
+        grip::at_work(false);
+        self.stops.taken()
     }
     fn stopped(&mut self) -> bool {
         self.stops.stopped()
