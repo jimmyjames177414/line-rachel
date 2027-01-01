@@ -1100,3 +1100,14 @@ fn he_goes_to_another_window_while_she_waits() {
     assert_eq!(run(&mut pc, "write hello"), Ending::Checked(Outcome::Done));
     assert!(pc.sent[1].contains("another window came to the front"));
 }
+#[test]
+fn another_program_is_asked_once_about_buttons_without_a_name_and_again_next_time() {
+    let mut pc = Pc::new(letter(), &[]);
+    let nameless = act(r#"{"do":"press","n":3}"#);
+    let mut s = Session::default();
+    visit(&mut s, &mut pc, false, &[&nameless, &nameless, &nameless], &[true, true]);
+    // The first yes is about the name. The second press asks about the window, and from then on both are known.
+    assert_eq!((pc.did.len(), pc.asked.len()), (3, 2), "{:?}", pc.why);
+    visit(&mut s, &mut pc, true, &[&nameless], &[]);
+    assert_eq!((pc.did.len(), pc.asked.len()), (3, 3), "a new visit asks about the name again");
+}

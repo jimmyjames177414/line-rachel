@@ -32,7 +32,7 @@ After typing, the AI is told to stop there. Save, Send and the like are only for
 
 ## One yes for the whole window
 
-When she can't read what a button says, or doesn't know a shortcut, she asks once. That yes counts for all such buttons, or all such keys, in the same window and on the same site, until the task ends or she goes to another window. Keys that close, delete or send something ask each time, and so do a price, a word such as delete, and every button in mail, chats and shops. In a browser, going to another tab with Ctrl and a number needs no question by itself.
+When she can't read what a button says, or doesn't know a shortcut, she asks once. That yes counts for all such buttons, or all such keys, in the same window and on the same site, until the task ends or she goes to another window. For Claude Code the task ends when it has wanted nothing for two minutes. Keys that close, delete or send something ask each time, and so do a price, a word such as delete, and every button in mail, chats and shops. In a browser, going to another tab with Ctrl and a number needs no question by itself.
 
 ## Other windows
 
@@ -73,7 +73,7 @@ After each press the AI gets the new list of buttons, at most 20 times. It ends 
 
 Switch it on with **Raise a hand to talk (camera)** in the menu of the icon by the clock, or with `"raise_hand": true` in the settings. The panel says which camera is on.
 
-- **What counts:** an open hand, the palm or the back of it, with the fingers up. It takes about half a second. Two notes up tell you that she listens.
+- **What counts:** an open hand, the palm or the back of it, with the fingers up, for two seconds. Two notes up tell you that she listens, so speak after them.
 - **When it ends:** the hand is down, or a fist, for most of a second. While you talk it may lean and move. What was heard is then done, as if you had let go of F9. That also holds when you raised your hand without meaning it, so switch this off when you talk with somebody in the room.
 - **What doesn't count:** a hand that holds a phone or a cup, points, or shows a thumb. A hand that was there when the camera started has to go away first. After a minute she stops listening and does nothing with what she heard. If a poster with a raised hand hangs in view, turn the camera: every time somebody walks past it, it counts as a new one.
 - **While she works on something it does nothing.** It doesn't stop her, and when she asks for a yes, only the key counts. To stop her, press Esc or hold F9.

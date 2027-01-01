@@ -229,15 +229,15 @@ pub enum Hand {
     TooLong,
 }
 
-/// A hand that only passes by is no sign, and one that is missed for a moment is still up.
-pub const UP_MS: u64 = 350;
-const UP_LOOKS: u32 = 3;
+/// So long it has to stay up. A hand that scratches a head or greets somebody is no sign.
+pub const UP_MS: u64 = 2000;
+const UP_LOOKS: u32 = 8;
 /// From the first look that doesn't find it. One blurred picture is not enough, also when the camera had stopped before it.
 pub const DOWN_MS: u64 = 600;
 const DOWN_LOOKS: u32 = 3;
 pub const LONGEST_MS: u64 = 60_000;
-/// So long it may be missed on its way up.
-const GAP_MS: u64 = 250;
+/// So long it may be missed meanwhile. In two seconds a look or two goes wrong.
+const GAP_MS: u64 = 500;
 
 #[derive(Debug, Default)]
 enum Is {
@@ -379,31 +379,31 @@ mod tests {
         let mut w = Watch::default();
         let e = run(&mut w, 5_000, &[(2000, false), (6000, true), (2000, false)]);
         assert_eq!(e.iter().map(|x| x.1).collect::<Vec<_>>(), [Hand::Up, Hand::Down]);
-        assert!((2350..2500).contains(&e[0].0), "{e:?}");
+        assert!((4000..4200).contains(&e[0].0), "{e:?}");
         assert!((8600..8900).contains(&e[1].0), "{e:?}");
     }
     #[test]
     fn a_hand_that_passes_by_is_no_sign() {
         let mut w = Watch::default();
-        let e = run(&mut w, 0, &[(2000, false), (300, true), (1000, false), (240, true), (400, false), (240, true), (2000, false)]);
+        let e = run(&mut w, 0, &[(2000, false), (1800, true), (700, false), (1800, true), (700, false), (240, true), (2000, false)]);
         assert_eq!(e, []);
     }
     #[test]
     fn a_hand_missed_for_a_moment_is_still_up() {
         let mut w = Watch::default();
-        let e = run(&mut w, 0, &[(1200, false), (240, true), (120, false), (2000, true), (480, false), (2000, true)]);
+        let e = run(&mut w, 0, &[(1200, false), (720, true), (360, false), (1200, true), (480, false), (2000, true)]);
         assert_eq!(e.iter().map(|x| x.1).collect::<Vec<_>>(), [Hand::Up], "{e:?}");
         assert!(w.up());
     }
     #[test]
     fn a_camera_that_stops_for_a_moment_is_no_hand_that_goes_down() {
         let mut w = Watch::default();
-        run(&mut w, 0, &[(1200, false), (1200, true)]);
+        run(&mut w, 0, &[(1200, false), (3120, true)]);
         assert!(w.up());
         // Two seconds without any picture, then one that is blurred, and the hand is still there.
-        assert_eq!((w.look(4400, false), w.look(4500, true), w.look(6400, false), w.look(6500, false), w.look(6600, true)), (None, None, None, None, None));
+        assert_eq!((w.look(6400, false), w.look(6500, true), w.look(8400, false), w.look(8500, false), w.look(8600, true)), (None, None, None, None, None));
         assert!(w.up());
-        let e = run(&mut w, 6700, &[(1500, false)]);
+        let e = run(&mut w, 8700, &[(1500, false)]);
         assert_eq!(e.iter().map(|x| x.1).collect::<Vec<_>>(), [Hand::Down]);
     }
     #[test]
@@ -411,9 +411,9 @@ mod tests {
         let mut w = Watch::default();
         assert_eq!(run(&mut w, 0, &[(300_000, true)]), [], "it was there when the camera started");
         let mut w = Watch::default();
-        let e = run(&mut w, 0, &[(1200, false), (200_000, true), (1200, false), (1200, true)]);
+        let e = run(&mut w, 0, &[(1200, false), (200_000, true), (1200, false), (3000, true)]);
         assert_eq!(e.iter().map(|x| x.1).collect::<Vec<_>>(), [Hand::Up, Hand::TooLong, Hand::Up], "{e:?}");
-        assert!((61_000..62_500).contains(&e[1].0), "{e:?}");
+        assert!((63_000..64_500).contains(&e[1].0), "{e:?}");
     }
 
     #[test]

@@ -249,12 +249,12 @@ mod tests {
 
     #[test]
     fn a_hand_goes_up_and_down() {
-        let (e, end) = run(&[(1500, 0), (1500, 200), (1500, 0)], 4300);
+        let (e, end) = run(&[(1500, 0), (3000, 200), (1500, 0)], 5800);
         assert_eq!((e[0].clone(), &hands(&e)[1..], end), (Seen::Watching("Fake".into()), &[Some(Hand::Up), Some(Hand::Down)][..], Ok(())));
     }
     #[test]
     fn when_the_camera_goes_the_hand_is_lost() {
-        let (e, end) = run(&[(1500, 0), (1500, 200)], 9000);
+        let (e, end) = run(&[(1500, 0), (3000, 200)], 9000);
         assert_eq!((e.last(), end), (Some(&Seen::Lost), Err("gone".into())));
         let (e, _) = run(&[(1500, 0)], 9000);
         assert_eq!(e, [Seen::Watching("Fake".into())], "no hand was up, so nothing is lost");
@@ -263,7 +263,7 @@ mod tests {
     }
     #[test]
     fn switched_off_with_the_hand_up() {
-        let (e, end) = run(&[(1500, 0), (9000, 200)], 2700);
+        let (e, end) = run(&[(1500, 0), (9000, 200)], 4400);
         assert_eq!((e.last(), end), (Some(&Seen::Lost), Ok(())));
     }
 }
