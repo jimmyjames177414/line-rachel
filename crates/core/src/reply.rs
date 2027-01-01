@@ -31,6 +31,8 @@ pub enum Reply {
     Windows,
     /// It wants to read the window with this number on that list.
     Read(u32),
+    /// It wants to see how that window looks. 0 is the one in front.
+    Picture(u32),
 }
 
 #[derive(Deserialize)]
@@ -44,6 +46,8 @@ struct Raw {
     windows: Option<bool>,
     #[serde(default)]
     read: Option<u32>,
+    #[serde(default)]
+    picture: Option<u32>,
     #[serde(default)]
     check: Option<Check>,
     #[serde(default)]
@@ -87,9 +91,10 @@ pub fn read(text: &str) -> Result<Reply, String> {
     let steps = raw.steps.unwrap_or_default();
     let finished = raw.finished.unwrap_or(false);
     let windows = raw.windows.unwrap_or(false);
-    let kinds = [!steps.is_empty(), finished, question.is_some(), cannot.is_some(), answer.is_some(), windows, raw.read.is_some(), raw.circle.is_some()].iter().filter(|x| **x).count();
+    let kinds =
+        [!steps.is_empty(), finished, question.is_some(), cannot.is_some(), answer.is_some(), windows, raw.read.is_some(), raw.picture.is_some(), raw.circle.is_some()].iter().filter(|x| **x).count();
     if kinds != 1 {
-        return Err("give exactly one of steps, finished, question, cannot, answer, windows, read or circle".into());
+        return Err("give exactly one of steps, finished, question, cannot, answer, windows, read, picture or circle".into());
     }
     if let Some(ns) = raw.circle {
         if ns.is_empty() {
@@ -105,6 +110,9 @@ pub fn read(text: &str) -> Result<Reply, String> {
     }
     if let Some(n) = raw.read {
         return Ok(Reply::Read(n));
+    }
+    if let Some(n) = raw.picture {
+        return Ok(Reply::Picture(n));
     }
     if let Some(q) = question {
         return Ok(Reply::Question(short(q)));
@@ -213,6 +221,7 @@ mod tests {
         assert_eq!(read("```json\n{\"finished\":true}\n```").unwrap(), Reply::Finished);
         assert_eq!(read(r#"{"circle":[3,4],"say":"The total."}"#), Ok(Reply::Circle { ns: vec![3, 4], say: "The total.".into() }));
         assert_eq!((read(r#"{"windows":true}"#), read(r#"{"read":2}"#)), (Ok(Reply::Windows), Ok(Reply::Read(2))));
+        assert_eq!(read(r#"{"picture":0}"#), Ok(Reply::Picture(0)));
     }
     #[test]
     fn refuses_everything_else() {
@@ -228,6 +237,8 @@ mod tests {
             r#"{"windows":true,"read":2}"#,
             r#"{"read":2,"steps":[{"do":"press","n":3}]}"#,
             r#"{"read":"mail"}"#,
+            r#"{"picture":0,"answer":"x"}"#,
+            r#"{"picture":true}"#,
             r#"{"steps":[{"do":"bring","n":1}]}"#,
             r#"{"steps":[{"do":"run","cmd":"x"}]}"#,
             r#"{"steps":[{"do":"press","n":1,"x":2}]}"#,

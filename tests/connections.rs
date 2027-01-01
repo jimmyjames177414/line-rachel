@@ -14,13 +14,13 @@ fn codex_plans_in_the_right_words() {
     let mut b = Brain::new(Model::default());
     b.ready().unwrap();
     let screen = "SCREEN\nprogram: notepad\ntitle: Untitled - Notepad\n1 field \"Text editor\" focused\n2 button \"Bold\"\n3 menu \"File\"\nEND";
-    let mut talk = vec![Said { model: false, text: format!("The person says: write the word hello\n{screen}") }];
+    let mut talk = vec![Said::new(false, format!("The person says: write the word hello\n{screen}"))];
     for round in ["first", "second"] {
         let t = std::time::Instant::now();
         let a = b.ask(line_core::prompt::SYSTEM, &talk, &|| false).unwrap();
         println!("{round}, {} ms: {a}", t.elapsed().as_millis());
         assert!(matches!(read(&a), Ok(Reply::Steps { .. })), "{:?}", read(&a));
-        talk = vec![Said { model: false, text: format!("The person says: make it bold\n{screen}") }];
+        talk = vec![Said::new(false, format!("The person says: make it bold\n{screen}"))];
     }
 }
 
@@ -33,7 +33,7 @@ fn codex_points_and_moves_files_in_the_right_words() {
     let mut ask = |system: &str, said: &str| {
         let screen = "SCREEN\nprogram: systemsettings\ntitle: Settings\n1 item \"System\" on\n2 item \"Personalization\" off\n3 item \"Accessibility\" off\n4 button \"Close\"\nEND";
         let t = std::time::Instant::now();
-        let a = b.ask(system, &[Said { model: false, text: format!("{said}\n{screen}") }], &|| false).unwrap();
+        let a = b.ask(system, &[Said::new(false, format!("{said}\n{screen}"))], &|| false).unwrap();
         println!("{} ms: {a}", t.elapsed().as_millis());
         a
     };
@@ -54,7 +54,7 @@ fn codex_does_nothing_extra() {
     let tasks = ["Write Dear Anna, happy new year in the letter.", "Put see you on Friday in the letter", "Write Dear Anna in the letter and save it"];
     let one = |said: &str| {
         let mut b = Brain::new(Model::default());
-        let talk = [Said { model: false, text: format!("The person says: {said}\n{screen}") }];
+        let talk = [Said::new(false, format!("The person says: {said}\n{screen}"))];
         // Too many questions at once are turned away for a moment.
         let a = (0..4)
             .find_map(|_| b.ask(line_core::prompt::SYSTEM, &talk, &|| false).map_err(|e| std::thread::sleep(std::time::Duration::from_secs(if e.contains("429") { 12 } else { 1 }))).ok())
@@ -83,7 +83,7 @@ fn codex_draws_around_a_part() {
         ("Highlight the cheapest price for me", vec![4], vec![7, 10, 11]),
         ("In the active window, circle the section with the prices", vec![4, 7], vec![1, 11]),
     ] {
-        let talk = [Said { model: false, text: format!("The person says: {said}\n{screen}") }];
+        let talk = [Said::new(false, format!("The person says: {said}\n{screen}"))];
         let a = (0..4)
             .find_map(|_| b.ask(line_core::prompt::SYSTEM, &talk, &|| false).map_err(|e| std::thread::sleep(std::time::Duration::from_secs(if e.contains("429") { 12 } else { 1 }))).ok())
             .unwrap();
@@ -105,7 +105,7 @@ fn codex_finds_the_other_windows() {
         "This is in window 2. It is not in front, so you can only read it.\nTEXT\nprogram: obsidian\ntitle: My trip\ntext \"Leaves Friday 9:40 AM\"\ntext \"Arrives Friday 2:05 PM\"\nEND";
     let mut b = Brain::new(Model::default());
     let mut go = |said: &str, tell: &[&str]| -> Vec<Reply> {
-        let mut talk = vec![Said { model: false, text: format!("The person says: {said}\n{FRONT}") }];
+        let mut talk = vec![Said::new(false, format!("The person says: {said}\n{FRONT}"))];
         let mut out = vec![];
         for n in 0..=tell.len() {
             let a = (0..4)
@@ -114,8 +114,8 @@ fn codex_finds_the_other_windows() {
             println!("{said} [{n}] -> {a}");
             out.push(read(&a).unwrap());
             if let Some(t) = tell.get(n) {
-                talk.push(Said { model: true, text: a });
-                talk.push(Said { model: false, text: format!("{t}\n{FRONT}") });
+                talk.push(Said::new(true, a));
+                talk.push(Said::new(false, format!("{t}\n{FRONT}")));
             }
         }
         out
@@ -131,5 +131,29 @@ fn codex_finds_the_other_windows() {
         let r = go(said, &[]);
         let ok = |a: &str| !a.contains("only the window") && ["all ", "every", "whole", "other"].iter().any(|w| a.contains(w));
         assert!(r[0] == Reply::Windows || matches!(&r[0], Reply::Answer(a) if ok(&a.to_lowercase())), "{r:?}");
+    }
+}
+
+/// A made-up chart, so nothing of the real screen is sent. She has to ask for the picture, and then to say what is on it.
+#[cfg(feature = "practice")]
+#[test]
+fn codex_looks_at_a_picture_when_words_are_not_enough() {
+    if std::env::var("TALK_IT_DONE_CODEX").is_err() {
+        return;
+    }
+    const FRONT: &str = "SCREEN\nprogram: paint\ntitle: Sales.png - Paint\n1 menu \"File\"\n2 button \"Undo\"\nEND";
+    let mut b = Brain::new(Model::default());
+    for (said, tall) in [("Which colour is the tallest bar in this chart?", 1), ("What is the tallest bar's colour?", 2)] {
+        let mut talk = vec![Said::new(false, format!("The person says: {said}\n{FRONT}"))];
+        let a = b.ask(line_core::prompt::SYSTEM, &talk, &|| false).unwrap();
+        println!("{said} -> {a}");
+        assert_eq!(read(&a), Ok(Reply::Picture(0)));
+        talk.push(Said::new(true, a));
+        let bars = talk_it_done_desktop::win::shot::bars(tall).unwrap();
+        println!("{bars:?}, {} bytes", bars.jpeg.len());
+        talk.push(Said { picture: Some(bars), ..Said::new(false, format!("Here is the picture of \"Sales.png - Paint\" (paint), 600 x 400. You see it only now.\n{FRONT}")) });
+        let a = b.ask(line_core::prompt::SYSTEM, &talk, &|| false).unwrap();
+        println!("-> {a}");
+        assert!(matches!(read(&a), Ok(Reply::Answer(t)) if t.to_lowercase().contains(["red", "green", "blue"][tall])), "{a}");
     }
 }

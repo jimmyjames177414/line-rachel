@@ -44,6 +44,7 @@ pub struct Pc {
     brain: Brain,
     key: String,
     speak: bool,
+    pictures: bool,
     apps: Vec<(String, String)>,
     file: Option<(PathBuf, Stamp)>,
     moved: Option<Moved>,
@@ -61,6 +62,7 @@ impl Pc {
             brain: Brain::new(s.model.clone()),
             key: s.talk_key.clone(),
             speak: s.speak,
+            pictures: s.pictures,
             apps: vec![],
             file: None,
             moved: None,
@@ -178,6 +180,12 @@ impl Eyes for Pc {
     }
     fn peek(&mut self, w: &Window) -> Result<Screen, String> {
         eyes::read(&self.reader, w)
+    }
+    fn picture(&mut self, of: &Screen) -> Result<Picture, String> {
+        if !self.pictures {
+            return Err("the person has switched pictures off in the settings".into());
+        }
+        eyes::picture(&self.reader, of)
     }
     fn begin(&mut self, c: &Check) -> Reading {
         (self.file, self.moved) = (None, None);

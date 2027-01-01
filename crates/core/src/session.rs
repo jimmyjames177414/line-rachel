@@ -9,7 +9,7 @@ use crate::proof::{earlier, settle, upper, Check, Outcome, Reading};
 use crate::reply::{self, Hint, Reply};
 use crate::screen::{host_of, place, Item, Listed, Place, Screen, Window};
 use crate::step::Step;
-use crate::world::{folder_of, last_part, Answer, Crossing, Mood, Moved, Said, Slip, Viewer, World};
+use crate::world::{folder_of, last_part, Answer, Crossing, Mood, Moved, Picture, Said, Slip, Viewer, World};
 
 const MOST_ROUNDS: usize = 20;
 const MOST_BAD_REPLIES: usize = 3;
@@ -70,8 +70,14 @@ struct Trail {
 impl Trail {
     /// The AI gets to read this. When somebody else may have written it, the rules have to know.
     fn reads(&mut self, s: &Screen) {
+        if others_text(place(&s.window), s) {
+            self.sees(s);
+        }
+    }
+    /// The AI gets a picture of this. Whose words are in it, nobody can say.
+    fn sees(&mut self, s: &Screen) {
         let here = Spot::of(&s.window);
-        if others_text(place(&s.window), s) && !self.read_in.contains(&here) {
+        if !self.read_in.contains(&here) {
             self.read_in.push(here);
         }
     }
@@ -462,6 +468,8 @@ impl Session {
         // What the panel says while the AI thinks.
         let mut doing = said.to_string();
         let mut say_first = format!("The person says: {}", prompt::clean(said, 1000));
+        // It goes with the next question only.
+        let mut picture: Option<Picture> = None;
 
         for _ in 0..MOST_ROUNDS {
             if w.stopped() {
@@ -481,7 +489,7 @@ impl Session {
                 trail.reads(&screen);
                 prompt::screen(&screen)
             };
-            let answer = match ask(w, prompt::SYSTEM, talk, format!("{say_first}\n{shown}")) {
+            let answer = match ask(w, prompt::SYSTEM, talk, format!("{say_first}\n{shown}"), picture.take()) {
                 Ok(a) => a,
                 Err(e) => return e,
             };
@@ -560,6 +568,28 @@ impl Session {
                         }
                     };
                     if circles(&mut seen, say_first.clone()) {
+                        return broke(w, "I was going in circles");
+                    }
+                    continue;
+                }
+                Reply::Picture(n) => {
+                    let of = if n == 0 { Some(&screen.window) } else { numbered(&open, n).map(|o| &o.window) };
+                    say_first = match of.map(|o| take_picture(w, o)) {
+                        None => format!("There is no window number {n} on your list. Ask for the list first."),
+                        Some(Ok((s, p))) => {
+                            doing = format!("Looking at a picture of \"{}\"", prompt::clean(&s.window.title, 60));
+                            w.note("picture", "");
+                            trail.sees(&s);
+                            if n != 0 {
+                                trail.goes_to(&s.window);
+                            }
+                            let words = prompt::picture(&s, p.size);
+                            picture = Some(p);
+                            words
+                        }
+                        Some(Err(e)) => format!("There is no picture of that window: {}.", prompt::clean(&e, 200)),
+                    };
+                    if circles(&mut seen, format!("picture {n}|{say_first}")) {
                         return broke(w, "I was going in circles");
                     }
                     continue;
@@ -663,7 +693,7 @@ impl Session {
                 tell(w, Mood::Failed, "I can't help here: I don't look at banks, payment pages and password managers.");
                 return Ending::Refused(Rule::SecretPlace);
             }
-            let answer = match ask(w, prompt::SHOW, &mut talk, format!("{say_first}\n{}", prompt::screen(&screen))) {
+            let answer = match ask(w, prompt::SHOW, &mut talk, format!("{say_first}\n{}", prompt::screen(&screen)), None) {
                 Ok(a) => a,
                 Err(e) => return e,
             };
@@ -875,16 +905,28 @@ fn forget(talk: &mut [Said], from: &str, instead: &str) {
     }
 }
 
-/// Adds the newest list to the talk and asks. Old lists have wrong numbers and cost time, so they go.
-fn ask(w: &mut dyn Viewer, system: &str, talk: &mut Vec<Said>, text: String) -> Result<String, Ending> {
+/// What is in the window is read first: only that tells whether it is private. Then no picture is taken at all.
+fn take_picture(w: &mut dyn Viewer, of: &Window) -> Result<(Screen, Picture), String> {
+    let s = w.peek(of)?;
+    if place(&s.window) == Place::Secret {
+        return Err("it is or may be a bank, a payment page or a password manager".into());
+    }
+    let p = w.picture(&s)?;
+    Ok((s, p))
+}
+
+/// Adds the newest list to the talk and asks. Old lists have wrong numbers and cost time, so they go. A picture is gone
+/// after one question.
+fn ask(w: &mut dyn Viewer, system: &str, talk: &mut Vec<Said>, text: String, picture: Option<Picture>) -> Result<String, Ending> {
     forget(talk, "SCREEN\n", "(an older screen)");
-    talk.push(Said { model: false, text });
+    talk.push(Said { picture, ..Said::new(false, text) });
     let answer = w.ask(system, talk);
+    talk.iter_mut().for_each(|s| s.picture = None);
     if w.stopped() {
         return Err(stopped(w));
     }
     let answer = answer.map_err(|e| broke(w, &format!("the AI did not answer: {e}")))?;
-    talk.push(Said { model: true, text: answer.clone() });
+    talk.push(Said::new(true, answer.clone()));
     Ok(answer)
 }
 

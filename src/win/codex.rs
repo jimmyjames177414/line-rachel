@@ -1,6 +1,6 @@
 //! touches: windows, programs, files
-//! Uses the Codex program he is already signed in to, so no key is needed. Codex gets words only: an empty folder, a sandbox
-//! that can't write, no tools, no internet of its own. The moment it tries to do more than answer, it is closed.
+//! Uses the Codex program he is already signed in to, so no key is needed. Codex gets words, and a picture when a task needs one: an empty
+//! folder, a sandbox that can't write, no tools, no internet of its own. The moment it tries to do more than answer, it is closed.
 use serde_json::{json, Value};
 use std::collections::VecDeque;
 use std::io::{BufRead, BufReader, Write};
@@ -18,6 +18,8 @@ pub struct Codex {
     folder: PathBuf,
     /// Came in while an answer to something else was awaited.
     kept: VecDeque<Value>,
+    /// These models take words only.
+    blind: Vec<String>,
     /// The model Codex suggests for this account. The one in his Codex settings may belong to another account.
     usual: String,
 }
@@ -234,7 +236,9 @@ impl Codex {
         let l = self.request("model/list", json!({"limit": 50}), 20, &|| false)?;
         let list: Vec<&Value> = l["data"].as_array().map(|v| v.iter().filter(|m| m["hidden"] != json!(true)).collect()).unwrap_or_default();
         let best = list.iter().find(|m| m["isDefault"] == json!(true)).or(list.first());
-        self.usual = best.and_then(|m| m["model"].as_str().or(m["id"].as_str())).unwrap_or("").to_string();
+        let name = |m: &Value| m["model"].as_str().or(m["id"].as_str()).unwrap_or("").to_string();
+        self.usual = best.map(|m| name(m)).unwrap_or_default();
+        self.blind = list.iter().filter(|m| m["inputModalities"].as_array().is_some_and(|k| !k.contains(&json!("image")))).map(|m| name(m)).collect();
         Ok(())
     }
     fn open(exe: &PathBuf, servers_off: &[String], has: &[String]) -> Result<Self, String> {
@@ -286,7 +290,7 @@ impl Codex {
                 }
             }
         });
-        let mut me = Codex { child, to, from, next: 1, folder, kept: VecDeque::new(), usual: String::new() };
+        let mut me = Codex { child, to, from, next: 1, folder, kept: VecDeque::new(), blind: vec![], usual: String::new() };
         me.request("initialize", json!({"clientInfo": {"name": "talk-it-done-desktop", "title": "Talk It Done Desktop", "version": env!("CARGO_PKG_VERSION")}}), 15, &|| false)?;
         me.write(&json!({"method": "initialized"}))?;
         Ok(me)
@@ -339,20 +343,31 @@ impl Codex {
         }
         Ok(())
     }
-    pub fn ask(&mut self, model: &str, system: &str, text: &str, stopped: &dyn Fn() -> bool) -> Result<String, String> {
+    /// `picture`: as a data address, so that it never lies on the disk.
+    pub fn ask(&mut self, model: &str, system: &str, text: &str, picture: Option<String>, stopped: &dyn Fn() -> bool) -> Result<String, String> {
         let mut p =
             json!({"cwd": self.folder, "ephemeral": true, "modelProvider": "openai", "approvalPolicy": "on-request", "approvalsReviewer": "user", "sandbox": "read-only", "baseInstructions": system});
         let model = if model.is_empty() { self.usual.as_str() } else { model };
+        if picture.is_some() && self.blind.iter().any(|b| b == model) {
+            return Err("this model can't look at pictures. Another one can be chosen in Settings".into());
+        }
         if !model.is_empty() {
             p["model"] = json!(model);
         }
+        let mut input = vec![json!({"type": "text", "text": text})];
+        input.extend(picture.map(|url| json!({"type": "image", "url": url})));
         let t = self.request("thread/start", p, 20, stopped)?;
         if t["sandbox"]["type"] != "readOnly" || t["sandbox"]["networkAccess"] != json!(false) || t["modelProvider"] != "openai" || t["approvalPolicy"] != "on-request" {
             let _ = self.child.kill();
             return Err("Codex did not accept the closed sandbox".into());
         }
         let thread = t["thread"]["id"].as_str().ok_or("Codex gave no thread")?.to_string();
-        self.request("turn/start", json!({"threadId": thread, "cwd": self.folder, "approvalPolicy": "on-request", "sandboxPolicy": {"type": "readOnly", "networkAccess": false}, "effort": "low", "input": [{"type": "text", "text": text}]}), 20, stopped)?;
+        self.request(
+            "turn/start",
+            json!({"threadId": thread, "cwd": self.folder, "approvalPolicy": "on-request", "sandboxPolicy": {"type": "readOnly", "networkAccess": false}, "effort": "low", "input": input}),
+            20,
+            stopped,
+        )?;
         let until = Instant::now() + Duration::from_secs(90);
         let mut said = String::new();
         loop {

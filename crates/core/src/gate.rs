@@ -37,7 +37,7 @@ pub enum Rule {
     UnknownKeys = 13,
     /// The field has no name, so it is unclear where the text goes.
     UnknownField = 14,
-    /// The app read text from a page or a mail, and now wants to act somewhere else.
+    /// The app read text from a page or a mail, or saw a picture, and now wants to act somewhere else.
     AfterReading = 15,
     /// Not a normal web address.
     BadAddress = 16,
@@ -279,7 +279,7 @@ pub fn judge(f: &Facts) -> Verdict {
     let here = Spot::of(window);
     let away = leaves(f.step, f.screen);
     if acts && !brings && f.read_in.iter().any(|s| away || *s != here) && (away || !f.trusted.contains(&here)) && !his_own_words(f) {
-        add(ask(Rule::AfterReading, "I read text from a page or a message before this, and it could have misled me"));
+        add(ask(Rule::AfterReading, "I read a page, a message or a picture before this, and it could have misled me"));
     }
     worst
 }

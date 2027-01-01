@@ -1,5 +1,6 @@
 //! touches: nothing
-//! What the app knows about the window in front: a short list of controls, not a picture.
+//! What the app knows about the window in front: a short list of controls. It decides everything; a picture only shows how something looks.
+use crate::gate::looks_secret;
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -49,6 +50,9 @@ impl Item {
     pub fn whole(&self) -> Option<&str> {
         self.value.as_deref().filter(|v| !matches!(v.encode_utf16().count(), WINDOWS_CUTS | MOST_VALUE..))
     }
+    fn is_a_banks_tab(&self) -> bool {
+        self.role == Role::Tab && names_a_bank(&self.name)
+    }
     pub fn middle(&self) -> (i32, i32) {
         (self.area.0 + self.area.2 / 2, self.area.1 + self.area.3 / 2)
     }
@@ -77,10 +81,15 @@ pub struct Screen {
 impl Screen {
     /// The tabs of a browser are on the list by name, also the one with his bank. Those go.
     pub fn without_private_tabs(mut self) -> Self {
-        if is_browser(&self.window.app) {
-            self.items.retain(|i| i.role != Role::Tab || !names_a_bank(&i.name));
-        }
+        let browser = is_browser(&self.window.app);
+        self.items.retain(|i| !(browser && i.is_a_banks_tab()));
         self
+    }
+    /// Where a picture of this window is painted over: x, y, width, height.
+    pub fn hidden(&self) -> Vec<(i32, i32, i32, i32)> {
+        let browser = is_browser(&self.window.app);
+        let private = |i: &&Item| i.password || looks_secret(&i.name) || i.value.as_deref().is_some_and(looks_secret) || browser && i.is_a_banks_tab();
+        self.items.iter().filter(private).map(|i| i.area).collect()
     }
     pub fn item(&self, n: u32) -> Option<&Item> {
         self.items.iter().find(|i| i.n == n)
@@ -424,8 +433,9 @@ mod tests {
             cut: false,
         };
         assert_eq!(s.clone().without_private_tabs().items.iter().map(|i| i.n).collect::<Vec<_>>(), [1, 3], "what stands on the page itself stays");
+        assert_eq!(s.hidden().len(), 1, "and in a picture it is painted over");
         let other = Screen { window: w("notepad", "x", None), ..s };
-        assert_eq!(other.without_private_tabs().items.len(), 3);
+        assert_eq!((other.hidden().len(), other.without_private_tabs().items.len()), (0, 3));
     }
     #[test]
     fn a_covered_window_is_not_in_view() {

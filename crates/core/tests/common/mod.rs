@@ -34,6 +34,10 @@ pub struct Pc {
     pub model: VecDeque<Result<String, String>>,
     /// What the model was sent, newest last.
     pub sent: Vec<String>,
+    /// How many pictures went along each time.
+    pub pictures: Vec<usize>,
+    /// Which windows a picture was taken of.
+    pub taken: Vec<String>,
     /// Everything the hands really did.
     pub did: Vec<String>,
     pub said: Vec<String>,
@@ -144,6 +148,10 @@ impl Eyes for Pc {
     }
     fn peek(&mut self, w: &Window) -> Result<Screen, String> {
         self.others.iter().chain([&self.screen]).find(|s| s.window.id == w.id).cloned().ok_or("it is gone".into())
+    }
+    fn picture(&mut self, s: &Screen) -> Result<Picture, String> {
+        self.taken.push(s.window.title.clone());
+        Ok(Picture { jpeg: vec![1, 2, 3], size: (800, 600) })
     }
     fn begin(&mut self, c: &Check) -> Reading {
         if let Check::FileMoved { from, to } = c {
@@ -280,6 +288,7 @@ impl Hands for Pc {
 impl Model for Pc {
     fn ask(&mut self, _system: &str, talk: &[Said]) -> Result<String, String> {
         self.sent.push(talk.iter().map(|s| s.text.clone()).collect::<Vec<_>>().join("\n---\n"));
+        self.pictures.push(talk.iter().filter(|s| s.picture.is_some()).count());
         self.now += 2000;
         self.model.pop_front().unwrap_or(Err("nothing more was written down".into()))
     }

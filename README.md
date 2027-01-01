@@ -87,6 +87,7 @@ Then hold **F9** and try one of these:
 | "Where do I change the size of the text?" | With a settings window in front: her line shows you the way |
 | "Circle the part with the prices" | Her line goes around it, and stays there for twelve seconds. She presses nothing |
 | "Which windows are open?" | She tells you, without touching any of them |
+| "What does this chart show?" | The AI gets a picture of that one window, once, and she tells you |
 | "Write a thank-you note to Anna" | With an empty letter in front: she writes, then checks. She is told to stop there: Save is only for when you ask for it |
 
 The setup isn't signed yet, so Windows may warn you: **More info**, then **Run anyway**. Where Smart App Control is on, Windows blocks it.
@@ -107,19 +108,21 @@ flowchart LR
   look --> say["Done, not done, or<br/>I could not confirm it"]
 ```
 
-- **Your voice stays on your PC.** Speech becomes text here. The AI gets that text and a list of the buttons and texts in the window in front. When a task is about another window, it also gets the titles of your open windows and the text of the one it needs, and the panel says which one is being read. When a name fits several programs or files, it also gets the names of those programs or the endings of those files. **It never gets sound or pictures.**
-- **She doesn't look at banks and password managers**, she leaves them off the list of open windows, and she never types into password fields.
-- **Pages can't give her orders.** After she has read a page, a mail or a document, she asks before she acts anywhere else, unless you named that program or site yourself.
+- **Your voice stays on your PC.** Speech becomes text here. The AI gets that text and a list of the buttons and texts in the window in front. When a task is about another window, it also gets the titles of your open windows and the text of the one it needs, and the panel says which one is being read. When a name fits several programs or files, it also gets the names of those programs or the endings of those files. **It never gets sound.**
+- **A picture only when it takes one.** When names and texts can't answer you, such as what a chart shows or which colour something has, the AI can ask for a picture. It gets one window, never the whole screen, and the panel says which one. Password fields, and texts that look like a key or a card number, are painted black first. The picture isn't saved by the app and goes along with one question only. `"pictures": false` in the settings turns this off.
+- **She doesn't look at banks and password managers**, takes no picture of them, leaves them off the list of open windows, and she never types into password fields.
+- **Pages can't give her orders.** After she has read a page, a mail or a document, or looked at a picture, she asks before she acts anywhere else, unless you named that program or site yourself.
 - **Rules only add questions.** The rules are plain code and are read before every step the AI plans. A rule can add a question and never take one away.
 - **No stop, no work.** If the stop program is gone, the app does nothing at all.
-- **Tested where it counts.** More than 140 tests of the thinking part, and 19 on real windows, most of them with real keys, on GitHub's Windows machine. In one of them the AI lies about being done, and it is found out. In another, 2,000 made-up tasks run on a pretend PC that breaks at random, and "done" is only allowed when it is true.
+- **Tested where it counts.** 150 tests of the thinking part, and 21 on real windows, most of them with real keys, on GitHub's Windows machine. In one of them the AI lies about being done, and it is found out. In another, 2,000 made-up tasks run on a pretend PC that breaks at random, and "done" is only allowed when it is true.
 
 ## What she can't do yet
 
 An app that doesn't claim what it hasn't checked needs a README like that, too.
 
-- She only knows buttons and fields that Windows can name. In a program that draws everything itself, she finds nothing.
-- She reads names and text, not pictures: what a photo shows, she can't tell you. A minimised window has to come to the front before she can read it, sometimes a browser that is covered all over too, and windows on another virtual desktop aren't on her list.
+- She only knows buttons and fields that Windows can name. In a program that draws everything itself, she can look at a picture and tell you what is there, but she can't press anything or circle it.
+- What is private in a picture is painted over only where Windows tells her about it. A card number inside a photo is not. Some programs keep themselves out of pictures, and not every AI can look at one.
+- A minimised window has to come to the front before she can read it or look at it, sometimes a browser that is covered all over too, and windows on another virtual desktop aren't on her list.
 - "Undo that" knows only the last task, and only until the app closes. She can't take back presses, shortcuts, opened programs or a message that was sent. An old text that was written over comes back only in plain fields: in a page with formatting she can take out what she added at the end, and nothing else.
 - No blind person has tried it yet. It was tested beside one screen reader, NVDA, on a test machine.
 - It has not been tried with two screens or with a scaled screen.

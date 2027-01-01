@@ -1,8 +1,10 @@
 //! touches: windows, screen
 //! Reads the window in front, or another open one, through UI Automation, the service screen readers use. It runs on a thread of its own, so a
 //! program that does not answer can't hang the app.
+use super::shot::{self, Shot};
 use super::{now_ms, text, Owned};
-use line_core::screen::{in_view, is_browser, page_of, Item, Listed, Role, Screen, Stands, Window, MOST_VALUE, WINDOWS_CUTS};
+use line_core::screen::{in_view, is_browser, page_of, place, Item, Listed, Place, Role, Screen, Stands, Window, MOST_VALUE, WINDOWS_CUTS};
+use line_core::world::Picture;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::SeqCst};
 use std::sync::mpsc::{channel, RecvTimeoutError, Sender};
@@ -23,6 +25,8 @@ const MOST_FOUND: i32 = 4000;
 /// So many controls to press, and so many plain texts. A window that is only read gives more texts.
 const TO_USE: (usize, usize) = (120, 60);
 const TO_READ: (usize, usize) = (120, 600);
+/// For a picture everything has to be looked through that could be private.
+const TO_HIDE: (usize, usize) = (1000, 2000);
 
 /// What lives on the reading thread.
 pub struct Desk {
@@ -264,13 +268,43 @@ impl Desk {
 
     /// A window that needn't be in front. The hands keep to the list of the front one, so nothing here can be pressed.
     pub fn read(&mut self, id: u64) -> Result<Screen, String> {
+        self.all_of(id, TO_READ).map(Screen::without_private_tabs)
+    }
+
+    fn all_of(&mut self, id: u64, most: (usize, usize)) -> Result<Screen, String> {
         let h = handle(id);
         let mut w = window_of(h);
         let known = std::mem::take(&mut self.known);
-        let items = unsafe { self.collect(h, &mut w, TO_READ) };
+        let items = unsafe { self.collect(h, &mut w, most) };
         self.known = known;
         let (items, cut) = items.map_err(|e| format!("Windows says: {}", e.message()))?;
-        Ok(Screen { window: w, items, cut }.without_private_tabs())
+        Ok(Screen { window: w, items, cut })
+    }
+
+    /// `was`: the window as it was read. The picture comes between two readings, so what is private is found where it was and
+    /// where it is now, and a page that turned into a bank meanwhile is seen.
+    pub fn shot(&mut self, was: &Screen) -> Result<Shot, String> {
+        let id = was.window.id;
+        let mut shot = shot::of(handle(id))?;
+        if shot.empty() {
+            return Err("it came out empty. The program may keep itself out of pictures, or draw nothing while other windows cover it".into());
+        }
+        let now = self.all_of(id, TO_HIDE)?;
+        if now.window.page != was.window.page || place(&now.window) == Place::Secret {
+            return Err("another page came up at that moment. Try it once more".into());
+        }
+        let fields = self.passwords(id).map_err(|e| format!("Windows says: {}", e.message()))?;
+        shot.hide(&[was.hidden(), now.hidden(), fields].concat())?;
+        Ok(shot)
+    }
+
+    /// Where the password fields are, also those that a long list leaves out.
+    fn passwords(&self, id: u64) -> windows::core::Result<Vec<(i32, i32, i32, i32)>> {
+        unsafe {
+            let secret = self.uia.CreatePropertyCondition(UIA_IsPasswordPropertyId, &VARIANT::from(true))?;
+            let all = self.uia.ElementFromHandle(handle(id))?.FindAll(TreeScope_Descendants, &secret)?;
+            (0..all.Length()?).map(|n| all.GetElement(n)?.CurrentBoundingRectangle().map(|r| (r.left, r.top, r.right - r.left, r.bottom - r.top))).collect()
+        }
     }
 
     /// The address a browser window shows, without reading the page.
@@ -502,7 +536,7 @@ fn his(h: HWND) -> bool {
 }
 
 /// Without the shadow around it, which counts as window but shows nothing.
-fn area(h: HWND) -> (i32, i32, i32, i32) {
+pub fn area(h: HWND) -> (i32, i32, i32, i32) {
     let mut r = RECT::default();
     unsafe {
         if DwmGetWindowAttribute(h, DWMWA_EXTENDED_FRAME_BOUNDS, &mut r as *mut _ as *mut _, std::mem::size_of::<RECT>() as u32).is_err() {
@@ -576,6 +610,15 @@ pub fn read(r: &Reader, w: &Window) -> Result<Screen, String> {
     }
     // One that is covered all over doesn't draw its page, and then it has no text for anybody.
     Err("the browser doesn't tell what is on its page while other windows cover it. Bring it to the front first".into())
+}
+
+/// How a window looks that was just read. It may lie behind others.
+pub fn picture(r: &Reader, of: &Screen) -> Result<Picture, String> {
+    if !still(handle(of.window.id), &of.window) {
+        return Err("it is gone".into());
+    }
+    let of = of.clone();
+    r.run(8000, move |d| d.shot(&of)?.picture()).and_then(|x| x)
 }
 
 /// Windows gives the number of a closed window to a new one some day.
