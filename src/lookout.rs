@@ -130,7 +130,7 @@ fn watch(c: &mut dyn Source, look: impl Fn(&Frame, bool) -> Result<Option<bool>,
         if !go_on() {
             break Ok(());
         }
-        match c.newest().and_then(|s| s.map(|s| look(&s.frame(), w.up())).transpose()) {
+        match c.newest().and_then(|s| s.map(|s| look(&s.frame(), w.kept())).transpose()) {
             Ok(Some(palm)) => {
                 pictures = pictures.saturating_add(1);
                 if pictures == WORKS {

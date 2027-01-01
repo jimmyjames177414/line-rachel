@@ -1111,3 +1111,54 @@ fn another_program_is_asked_once_about_buttons_without_a_name_and_again_next_tim
     visit(&mut s, &mut pc, true, &[&nameless], &[]);
     assert_eq!((pc.did.len(), pc.asked.len()), (3, 3), "a new visit asks about the name again");
 }
+/// A page whose title counts the seconds, and a button without a name on it.
+#[test]
+fn a_title_that_counts_does_not_make_her_ask_again() {
+    let mut page = letter();
+    page.window = Window { page: Some("https://news.example/a?t=1".into()), ..window(1, "chrome", "0 - News") };
+    let press = act(r#"{"do":"press","n":3}"#);
+    let mut pc = Pc::new(page, &[&press, &press, r#"{"cannot":"That was all."}"#]);
+    pc.on_look = Some(Box::new(|pc| pc.screen.window.title = format!("{} - News", pc.now)));
+    pc.on_ask = Some(Box::new(|pc| pc.screen.items[0].focused = true));
+    pc.answers = [true].into();
+    assert_eq!(run(&mut pc, "press it"), Ending::CannotDo);
+    assert_eq!((pc.asked.len(), pc.did.len()), (1, 2), "{:?}", pc.asked);
+    // Another page while he is asked: then it is another button.
+    let mut pc = Pc::new(letter(), &[&press]);
+    pc.screen.window = Window { page: Some("https://news.example/a".into()), ..window(1, "chrome", "News") };
+    pc.on_ask = Some(Box::new(|pc| pc.screen.window.page = Some("https://other.example/a".into())));
+    pc.answers = [true, false].into();
+    assert_eq!((run(&mut pc, "press it"), pc.asked.len(), pc.did.len()), (Ending::SaidNo, 2, 0));
+}
+#[test]
+fn what_leaves_no_trace_is_not_called_useless() {
+    const NOTHING: &str = "Nothing on the list is different";
+    let hears = |steps: &str, slow: bool| {
+        let mut pc = Pc::new(letter(), &[&act(steps), r#"{"cannot":"x"}"#]);
+        pc.answers = [true, true].into();
+        pc.limp = !steps.contains("move_file");
+        if slow {
+            // The page comes half a second after the press.
+            pc.on_look = Some(Box::new(|pc| {
+                if pc.did.len() == 1 && pc.now > 3000 {
+                    pc.screen.window.title = "Next".into();
+                }
+            }));
+        }
+        run(&mut pc, "do it");
+        pc.sent.last().unwrap().contains(NOTHING)
+    };
+    assert!(hears(r#"{"do":"press","n":2}"#, false));
+    assert!(!hears(r#"{"do":"press","n":2}"#, true));
+    assert!(!hears(r#"{"do":"keys","keys":"ctrl+a"},{"do":"keys","keys":"ctrl+c"}"#, false));
+    assert!(!hears(r#"{"do":"move_file","from":"Downloads\\a.pdf","to":"Documents"}"#, false));
+}
+#[test]
+fn a_look_into_another_window_does_not_end_the_yes_for_buttons_without_a_name() {
+    let press = act(r#"{"do":"press","n":3}"#);
+    let mut pc = Pc::new(letter(), &[&press, r#"{"windows":true}"#, r#"{"read":2}"#, &press, r#"{"cannot":"x"}"#]);
+    pc.others = vec![Screen { window: window(2, "notepad", "List"), items: vec![item(1, Role::Text, "Milk")], cut: false }];
+    pc.answers = [true].into();
+    run(&mut pc, "press them");
+    assert_eq!((pc.asked.len(), pc.did.len()), (1, 2), "{:?} {:?}", pc.asked, pc.why);
+}

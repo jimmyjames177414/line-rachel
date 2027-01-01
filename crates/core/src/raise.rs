@@ -231,12 +231,15 @@ pub enum Hand {
 
 /// So long it has to stay up. A hand that scratches a head or greets somebody is no sign.
 pub const UP_MS: u64 = 2000;
-const UP_LOOKS: u32 = 8;
+/// At least so many looks have to find it, and two of three. Not more, or it would never count on a slow PC.
+const UP_LOOKS: u32 = 4;
+/// From this one on it is on its way, and may lean and move as while he talks.
+const COMING_LOOKS: u32 = 3;
 /// From the first look that doesn't find it. One blurred picture is not enough, also when the camera had stopped before it.
 pub const DOWN_MS: u64 = 600;
 const DOWN_LOOKS: u32 = 3;
 pub const LONGEST_MS: u64 = 60_000;
-/// So long it may be missed meanwhile. In two seconds a look or two goes wrong.
+/// So long it may be missed on its way. In two seconds a look or two goes wrong.
 const GAP_MS: u64 = 500;
 
 #[derive(Debug, Default)]
@@ -250,10 +253,10 @@ enum Is {
 #[derive(Debug, Default)]
 pub struct Watch {
     is: Is,
-    /// Since when it has been seen, how often, and when last.
+    /// Since when it has been on its way, and in how many looks of how many it was seen.
     first: u64,
     looks: u32,
-    last: u64,
+    all: u32,
     /// Since when it has been missed, and how often in a row.
     missed: u64,
     misses: u32,
@@ -262,19 +265,28 @@ impl Watch {
     pub fn up(&self) -> bool {
         matches!(self.is, Is::Up(_))
     }
+    /// It is up, or on its way.
+    pub fn kept(&self) -> bool {
+        self.up() || self.looks >= COMING_LOOKS
+    }
     /// One look at the picture of the camera.
     pub fn look(&mut self, now: u64, seen: bool) -> Option<Hand> {
         if seen {
-            if self.looks == 0 || now.saturating_sub(self.last) > GAP_MS {
-                (self.first, self.looks) = (now, 0);
+            if self.looks == 0 {
+                (self.first, self.all) = (now, 0);
             }
             self.looks += 1;
-            (self.last, self.misses) = (now, 0);
+            self.misses = 0;
         } else {
             if self.misses == 0 {
                 self.missed = now;
             }
             self.misses += 1;
+        }
+        self.all += 1;
+        // Seen too seldom, or gone for a moment: it begins anew.
+        if self.looks * 3 < self.all * 2 || self.misses >= DOWN_LOOKS && now.saturating_sub(self.missed) >= GAP_MS {
+            (self.looks, self.all) = (0, 0);
         }
         let gone = self.misses >= DOWN_LOOKS && now.saturating_sub(self.missed) >= DOWN_MS;
         match self.is {
@@ -387,6 +399,25 @@ mod tests {
         let mut w = Watch::default();
         let e = run(&mut w, 0, &[(2000, false), (1800, true), (700, false), (1800, true), (700, false), (240, true), (2000, false)]);
         assert_eq!(e, []);
+    }
+    /// One look every `step` ms, and these of them in turn find a hand. When it counts, in ms.
+    fn counts(step: u64, turn: &[bool]) -> Option<u64> {
+        let mut w = Watch::default();
+        (0..10).for_each(|i| assert_eq!(w.look(i * step, false), None));
+        let from = 10 * step;
+        (0..10_000 / step).map(|i| i * step).zip(turn.iter().cycle()).find(|(t, s)| w.look(from + t, **s) == Some(Hand::Up)).map(|x| x.0)
+    }
+    #[test]
+    fn a_slow_pc_counts_too_and_a_flicker_does_not() {
+        assert_eq!(counts(100, &[true]), Some(2000));
+        assert_eq!(counts(520, &[true]), Some(2080));
+        assert_eq!(counts(900, &[true]), Some(2700));
+        // Every sixth look misses it, or two in a row.
+        assert!(counts(260, &[true, true, true, true, true, false]).is_some_and(|t| t < 2400));
+        assert!(counts(260, &[true, true, true, true, true, true, false, false]).is_some_and(|t| t < 2700));
+        for turn in [&[true, false][..], &[true, true, false, false, false], &[true, false, false, false]] {
+            assert_eq!(counts(100, turn), None, "{turn:?}");
+        }
     }
     #[test]
     fn a_hand_missed_for_a_moment_is_still_up() {
